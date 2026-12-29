@@ -15,6 +15,16 @@ out vec4 pixel;
 float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fb(vec3 p){return noise(p)*.56+noise(p*2.13)*.28+noise(p*4.1)*.11+noise(p*8.3)*.05;}
+// Cook-Torrance microfacet BRDF and mipmapped environment lighting.
+vec3 envSample(vec3 dir,float lod){return textureLod(hdrEnvironment,vec2(atan(dir.z,dir.x)/6.2831853+.5,asin(clamp(dir.y,-1.,1.))/3.14159265+.5),lod).rgb;}
+vec3 fresnel(vec3 f0,float cosTheta){return f0+(1.-f0)*pow(1.-clamp(cosTheta,0.,1.),5.);}
+vec3 brdf(vec3 n,vec3 V,vec3 L,vec3 b,float rough,float metal){
+ vec3 H=normalize(V+L);float nv=max(.001,dot(n,V)),nl=max(0.,dot(n,L)),nh=max(0.,dot(n,H)),vh=max(0.,dot(V,H));
+ float a=rough*rough,a2=a*a,den=nh*nh*(a2-1.)+1.,D=a2/max(3.14159265*den*den,.00001);
+ float k=(rough+1.)*(rough+1.)*.125,G=(nv/(nv*(1.-k)+k))*(nl/(nl*(1.-k)+k));
+ vec3 F=fresnel(mix(vec3(.04),b,metal),vh);
+ return ((1.-F)*(1.-metal)*b*.3183099+F*D*G/max(4.*nv*nl,.001))*nl;
+}
 void main(){vec3 p=pos,n=normalize(nor),b=col;if(reflectionPass>.5 && p.y<.045)discard;if(dot(n,camera-p)<0.)n=-n;float g=hash(floor(p*140.)),st=fb(p*1.5),sm=fb(p*12.),d=length(p-camera);
 if(mat==1){float dirt=fb(p*vec3(2.,.48,2.));b*=.70+st*.45-sm*.12-(1.-smoothstep(0.,1.3,p.y))*.26;b=mix(b,b*vec3(.49,.56,.38),smoothstep(.53,.7,fb(p*4.))*.65);b*=.83+.35*dirt;}
 if(mat==2){vec2 q=p.xz*2.05,f=fract(q);float seam=1.-smoothstep(.014,.032,min(min(f.x,1.-f.x),min(f.y,1.-f.y)));b*=.61+hash(vec3(floor(q),7))*.31+sm*.18;b=mix(b,vec3(.10,.13,.11),seam*.79);b*=1.-(1.-smoothstep(.005,.025,abs(noise(p*4.3)-.51)))*smoothstep(.55,.74,st)*.58;}
@@ -24,32 +34,58 @@ if(mat==5){b*=.76+sm*.28+sin(p.x*160.)*sin(p.y*160.)*.024;b*=1.-smoothstep(.57,.
 if(mat==6){b*=.74+sm*.37;b=mix(b,vec3(.30,.29,.22),smoothstep(.58,.74,st)*.48);}
 if(mat==7){pixel=vec4(b,1.);return;}
 if(mat==8){b*=.53+sm*.35+g*.11;}
-// Procedural normal and roughness maps, derived from the material height field.
-float height=sm*.58+noise(p*38.)*.30;
+// World-space weathering: scratches, oxidation, porous plaster and uneven sheen.
+float scrape=1.-smoothstep(.015,.075,abs(noise(p*vec3(7.,115.,47.))-.5));
+float patina=smoothstep(.54,.76,st),wear=scrape*smoothstep(.47,.72,sm),wet=smoothstep(.43,.71,fb(p*2.8));
+if(mat==4){b=mix(b,b*1.40,wear*.28);b=mix(b,b*vec3(.83,.62,.39),patina*.42);}
+if(mat==1)b*=.87+.17*noise(p*45.)+.13*sm;
+if(mat==2)b*=1.-wet*.13;
+// Height-derived normal mapping with fine abrasion and irregular roughness.
+float height=sm*.58+noise(p*38.)*.30+wear*(mat==4?.11:.03);
 vec3 px=dFdx(p),py=dFdy(p),rx=cross(py,n),ry=cross(n,px);
 float det=dot(px,rx);vec3 grad=(rx*dFdx(height)+ry*dFdy(height))/max(abs(det),.00002);
 n=normalize(n-grad*sign(det)*(mat==4?.008:mat==2?.018:.025));
-float rough=clamp((mat==4?.30:mat==2?.32:mat==6?.57:mat==5?.85:.70)+(sm-.5)*.38,.12,.97);
+float rough=clamp((mat==4?.30:mat==2?.36:mat==6?.57:mat==5?.85:.70)+(sm-.5)*.38+(mat==4?patina*.32-wear*.16:mat==2?-wet*.19:0.),.12,.97);
+float metal=mat==4?mix(.78,.12,patina):0.;
 vec3 V=normalize(camera-p),R=reflect(-V,n);
-float horizon=pow(max(0.,R.y*.5+.5),1.8);
-// High-dynamic-range analytic environment radiance, sampled by reflection direction.
-vec2 eUV=vec2(atan(R.z,R.x)/6.2831853+.5,asin(clamp(R.y,-1.,1.))/3.14159265+.5);vec3 env=textureLod(hdrEnvironment,eUV,rough*5.).rgb;
+vec3 env=envSample(R,rough*5.);
 float ao=1.;
 if(p.y<.22 && weapon<.5){for(int i=0;i<18;i++){if(i>=shadowCount)break;vec4 o=shadowBodies[i];float r=length((p.xz-o.xy)/max(o.z,.12));ao*=1.-.52*exp(-r*r*1.7)*o.w;}}
 if(mat==1)ao*=.58+.42*smoothstep(0.,.43,p.y);
 float edge=min(fract(p.x/1.65),1.-fract(p.x/1.65));float edge2=min(fract(p.z/1.65),1.-fract(p.z/1.65));if(mat==2)ao*=.84+.16*smoothstep(0.,.12,min(edge,edge2));
-vec3 light=vec3(.20,.25,.22)*ao*(.82+.18*max(0.,n.y));vec3 spec=env*pow(1.-rough,2.)*.13;
-for(int i=0;i<8;i++){if(i>=count)break;vec3 v=lp[i]-p;float r=length(v);vec3 L=v/max(r,.01),H=normalize(V+L);float flick=.91+.09*sin(time*8.7+float(i)*11.);vec3 radiance=lc[i]*flick/(1.+r*r*.16);light+=radiance*max(.12,dot(n,L))*1.04*ao;
-float shin=mix(11.,110.,1.-rough);spec+=radiance*pow(max(0.,dot(n,H)),shin)*pow(1.-rough,2.)*(mat==4?.8:.27);
-if(mat==6){float scatter=pow(max(0.,dot(-n,L)),1.6);light+=radiance*vec3(.48,.16,.085)*scatter*.55;}
+// Diffuse indirect irradiance and local first-bounce approximation.
+vec3 F=fresnel(mix(vec3(.04),b,metal),max(0.,dot(n,V)));
+vec3 irradiance=envSample(n,6.)*vec3(.34,.40,.36)+vec3(.11,.14,.12);
+vec3 color=(b*(1.-metal)*(1.-F)*irradiance+env*F*(1.-rough*.67)*.38)*ao;
+for(int i=0;i<8;i++){if(i>=count)break;vec3 v=lp[i]-p;float r=length(v);vec3 L=v/max(r,.01);float flick=.91+.09*sin(time*8.7+float(i)*11.);vec3 radiance=lc[i]*flick/(1.+r*r*.16);
+ color+=radiance*brdf(n,V,L,b,rough,metal)*3.2*ao;
+ // Broad, color-tinted bounce from the floor and neighboring surfaces.
+ float bounce=(.09+.09*max(0.,-n.y))/(1.+r*r*.09);
+ color+=lc[i]*b*(1.-metal)*bounce*vec3(.72,.85,.65)*ao;
+ if(mat==6)color+=b*radiance*vec3(.48,.16,.085)*pow(max(0.,dot(-n,L)),1.6)*.55;
 }
-vec3 v=p-camera;float cone=smoothstep(.78,.966,dot(normalize(v),forward));float diffuse=max(.12,dot(n,normalize(-v)));light+=vec3(.82,.95,.86)*cone*torch*diffuse*1.48/(1.+d*d*.025);light+=vec3(1.,.6,.16)*flash*max(.3,diffuse)/(1.+d*d*.13);if(weapon>.5)light+=vec3(.29,.32,.29);
-vec3 color=b*light+spec;
+vec3 v=p-camera;vec3 ray=normalize(v);float cone=smoothstep(.78,.966,dot(ray,forward));
+color+=vec3(.82,.95,.86)*cone*torch*brdf(n,V,-ray,b,rough,metal)*4.8/(1.+d*d*.025);
+color+=vec3(1.,.6,.16)*flash*brdf(n,V,-ray,b,rough,metal)*3.6/(1.+d*d*.13);
+if(weapon>.5)color+=b*vec3(.26,.30,.27)+env*F*.12;
 if(mat==2&&reflectionOn>.5&&reflectionPass<.5&&weapon<.5&&p.y<.05){vec2 uv=gl_FragCoord.xy/resolution;vec2 shift=vec2(noise(p*21.)-.5,noise(p*23.+8.)-.5)*(.003+rough*.012);vec3 refl=texture(mirrorTex,clamp(uv+shift,.002,.998)).rgb;float fresnel=pow(1.-max(.0,dot(V,normalize(n))),3.);float wet=smoothstep(.35,.63,st);color=mix(color,refl,(.06+.20*fresnel)*wet*(1.-rough*.55));}
 float haze=1.-exp(-max(0.,depth)*.026);vec3 fog=vec3(.057,.075,.065);color=mix(color,fog,clamp(haze,0.,.8));
-// Participating media approximation, camera beam and lamp glow through dusty air.
-if(reflectionPass<.5&&weapon<.5){float beam=pow(cone,2.)*(1.-exp(-d*.075))*torch;float dust=.66+.34*noise(camera+normalize(v)*d*.45+vec3(0,time*.05,0));color+=vec3(.17,.21,.17)*beam*dust*.42;for(int i=0;i<4;i++){if(i>=count)break;float t=clamp(dot(lp[i]-camera,normalize(v)),0.,d);float a=length(camera+normalize(v)*t-lp[i]);color+=lc[i]*exp(-a*a*.88)*(1.-exp(-t*.23))*.028;}}
-color=color/(1.+max(color-.65,0.)*.55);color=pow(max(color,0.),vec3(.84))*(.96+g*.07);pixel=vec4(color,1.);} `;
+// Integrate scattering along the visible eye ray; light shafts stop at opaque surfaces.
+if(reflectionPass<.5&&weapon<.5){
+ float path=min(d,24.),stepSize=path/5.,integral=0.;
+ for(int k=0;k<5;k++){
+  float travel=(float(k)+.5)*stepSize;vec3 samplePos=camera+ray*travel;
+  float density=.58+.42*noise(samplePos*.72+vec3(0,time*.045,0));
+  integral+=density*exp(-travel*.13)*stepSize;
+ }
+ color+=vec3(.17,.22,.18)*pow(cone,2.5)*torch*integral*.064;
+ for(int i=0;i<4;i++){if(i>=count)break;float t=clamp(dot(lp[i]-camera,ray),0.,d);float a=length(camera+ray*t-lp[i]);
+  float reach=1.-exp(-t*.27),density=.68+.32*noise(camera+ray*t*.8);
+  color+=lc[i]*exp(-a*a*.65)*reach*density*.042;
+ }
+}
+color=color/(1.+max(color-.65,0.)*.55);color=pow(max(color,0.),vec3(.84))*(.96+g*.07);if(weapon>.5){float lum=dot(color,vec3(.2126,.7152,.0722));color=mix(vec3(lum),color,.88);color=mix(color*vec3(.91,1.035,1.02),color*vec3(1.055,1.015,.93),smoothstep(.2,.78,lum));color=(color-.18)*1.07+.18;}
+pixel=vec4(max(color,0.),1.);} `;
 function compile(g,type,s){let sh=g.createShader(type);g.shaderSource(sh,s);g.compileShader(sh);if(!g.getShaderParameter(sh,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(sh));return sh}
 function link(g){let p=g.createProgram();g.attachShader(p,compile(g,g.VERTEX_SHADER,vs));g.attachShader(p,compile(g,g.FRAGMENT_SHADER,fs));g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));return p}
 const mul=(c,n)=>c.map(x=>x*n),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],sub=(a,b)=>a.map((x,i)=>x-b[i]),norm=a=>{let l=Math.hypot(...a)||1;return a.map(x=>x/l)};
@@ -58,7 +94,32 @@ class Mesh{
  v(p,n,c,m){if(this.tf){p=this.tf(p,false);n=this.tf(n,true)}this.a.push(...p,...n,...c,m)}
  tri(a,b,c,col,m=0,ns){let n=norm(cross(sub(b,a),sub(c,a)));this.v(a,ns?.[0]||n,col,m);this.v(b,ns?.[1]||n,col,m);this.v(c,ns?.[2]||n,col,m)}
  quad(a,b,c,d,col,m=0){this.tri(a,b,c,col,m);this.tri(a,c,d,col,m)}
- box(x,y,z,w,h,d,col,m=0,rot=0){let co=Math.cos(rot),si=Math.sin(rot),pt=(a,b,c)=>[x+a*co+c*si,y+b,z-a*si+c*co];let a=pt(-w/2,-h/2,-d/2),b=pt(w/2,-h/2,-d/2),c=pt(w/2,h/2,-d/2),e=pt(-w/2,h/2,-d/2),f=pt(-w/2,-h/2,d/2),g=pt(w/2,-h/2,d/2),i=pt(w/2,h/2,d/2),j=pt(-w/2,h/2,d/2);this.quad(b,a,e,c,col,m);this.quad(f,g,i,j,col,m);this.quad(a,f,j,e,mul(col,.93),m);this.quad(g,b,c,i,mul(col,.93),m);this.quad(e,j,i,c,mul(col,1.04),m);this.quad(a,b,g,f,mul(col,.72),m)}
+ box(x,y,z,w,h,d,col,m=0,rot=0){let co=Math.cos(rot),si=Math.sin(rot),pt=(a,b,c)=>[x+a*co+c*si,y+b,z-a*si+c*co];// Inset face polygons, twelve chamfer faces and eight corner caps.
+ let min=Math.min(w,h,d);
+ if(min>=.045&&m!==7&&m!==8){
+  let outer=[w/2,h/2,d/2],r=Math.min(m===5?.065:m===4?.021:.04,min*(m===5?.22:.14)),inner=outer.map(v=>v-r);
+  const facet=(points,normal,tint=1)=>{
+   let n=[normal[0]*co+normal[2]*si,normal[1],-normal[0]*si+normal[2]*co],q=points.map(v=>pt(...v));
+   if(cross(sub(q[1],q[0]),sub(q[2],q[0])).reduce((a,v,i)=>a+v*n[i],0)<0)q.reverse();
+   if(q.length===4)this.quad(...q,mul(col,tint),m);else this.tri(...q,mul(col,tint),m);
+  };
+  const axes=[0,1,2];
+  for(let a of axes){let [b,c]=axes.filter(i=>i!==a);
+   for(let sign of [-1,1]){
+    let normal=[0,0,0];normal[a]=sign;
+    facet([[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{let q=[0,0,0];q[a]=sign*outer[a];q[b]=u*inner[b];q[c]=v*inner[c];return q}),normal,a===1?(sign>0?1.04:.79):a===0?.95:1);
+   }
+   for(let sb of [-1,1])for(let sc of [-1,1]){
+    let n=[0,0,0];n[b]=sb;n[c]=sc;
+    facet([[-1,0],[1,0],[1,1],[-1,1]].map(([u,v])=>{let q=[0,0,0];q[a]=u*inner[a];q[b]=sb*(v?inner[b]:outer[b]);q[c]=sc*(v?outer[c]:inner[c]);return q}),n,1.035);
+   }
+  }
+  for(let a of [-1,1])for(let b of [-1,1])for(let c of [-1,1]){
+   let signs=[a,b,c];facet(axes.map(i=>axes.map(j=>signs[j]*(j===i?outer[j]:inner[j]))),signs,1.025);
+  }
+  return;
+ }
+ let a=pt(-w/2,-h/2,-d/2),b=pt(w/2,-h/2,-d/2),c=pt(w/2,h/2,-d/2),e=pt(-w/2,h/2,-d/2),f=pt(-w/2,-h/2,d/2),g=pt(w/2,-h/2,d/2),i=pt(w/2,h/2,d/2),j=pt(-w/2,h/2,d/2);this.quad(b,a,e,c,col,m);this.quad(f,g,i,j,col,m);this.quad(a,f,j,e,mul(col,.93),m);this.quad(g,b,c,i,mul(col,.93),m);this.quad(e,j,i,c,mul(col,1.04),m);this.quad(a,b,g,f,mul(col,.72),m)}
  ell(x,y,z,rx,ry,rz,col,m=0,rows=6,cols=10,rot=0){const pt=(a,b)=>{let nx=Math.sin(a)*Math.cos(b),ny=Math.cos(a),nz=Math.sin(a)*Math.sin(b),Y=ny*ry,Z=nz*rz,c=Math.cos(rot),s=Math.sin(rot);return {p:[x+nx*rx,y+Y*c-Z*s,z+Y*s+Z*c],n:[nx,ny*c-nz*s,ny*s+nz*c]}};for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){let a=pt(i*PI/rows,j*PI*2/cols),b=pt((i+1)*PI/rows,j*PI*2/cols),c=pt((i+1)*PI/rows,(j+1)*PI*2/cols),d=pt(i*PI/rows,(j+1)*PI*2/cols);this.tri(a.p,b.p,c.p,col,m,[a.n,b.n,c.n]);this.tri(a.p,c.p,d.p,col,m,[a.n,c.n,d.n])}}
  tube(a,b,r1,r2,col,m=4,sides=9){let v=norm(sub(b,a)),u=norm(cross(v,Math.abs(v[1])>.8?[1,0,0]:[0,1,0])),q=cross(v,u),pt=(p,r,t)=>p.map((x,i)=>x+r*(Math.cos(t)*u[i]+Math.sin(t)*q[i]));for(let i=0;i<sides;i++){let t=i*2*PI/sides,k=(i+1)*2*PI/sides,p=pt(a,r1,t),n=pt(a,r1,k),s=pt(b,r2,k),e=pt(b,r2,t);this.quad(p,n,s,e,col,m);this.tri(a,n,p,col,m);this.tri(b,e,s,col,m)}}
 }
@@ -121,18 +182,35 @@ function gun(m,p,b,t,fx){let{camera,forward,right,up}=b,aim=p.aim?0:.23,walk=p.m
 const postVS=`#version 300 es
 precision highp float;out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
 const postFS=`#version 300 es
-precision highp float;in vec2 uv;uniform sampler2D scene;uniform vec2 motion,texel;uniform float t,quality;out vec4 outColor;
+precision highp float;in vec2 uv;uniform sampler2D scene,sceneDepth;uniform vec2 motion,texel;uniform float t,quality,aim;out vec4 outColor;
 vec3 at(vec2 q){return texture(scene,clamp(q,.001,.999)).rgb;}
+// Convert hardware depth back to view distance using the engine projection.
+float distanceAt(vec2 q){return clamp(.071/max(.001,1.001-(2.*texture(sceneDepth,clamp(q,.001,.999)).r-1.)),.035,70.);}
+vec3 lensBlur(vec2 q,vec3 center,float z,float focal){
+ float coc=clamp(abs(1.-focal/max(z,.08))*.80,0.,1.);
+ float radius=coc*mix(3.2,5.8,aim)*mix(.72,1.,quality);
+ vec3 sum=center*2.;float weight=2.;
+ for(int i=0;i<6;i++){
+  float a=float(i)*1.04719755;vec2 s=q+vec2(cos(a),sin(a))*texel*radius;
+  float nz=distanceAt(s);
+  // Do not blend across sharp foreground/background silhouettes.
+  float w=1.-smoothstep(.15,.72,abs(nz-z)/max(z,.1));
+  sum+=at(s)*w;weight+=w;
+ }
+ return mix(center,sum/weight,smoothstep(.04,.62,coc));
+}
 void main(){vec3 c=at(uv)*.44;if(quality>.5){c+=(at(uv+motion*.3)+at(uv-motion*.3))*.20;c+=(at(uv+motion*.65)+at(uv-motion*.65))*.08;}else c=at(uv);
+float focus=clamp((distanceAt(vec2(.5))*2.+distanceAt(vec2(.487,.5))+distanceAt(vec2(.513,.5)))*.25,2.2,16.);
+c=lensBlur(uv,c,distanceAt(uv),focus);
 vec3 bloom=max(at(uv+texel*vec2(3.,0.))-.65,0.)+max(at(uv-texel*vec2(3.,0.))-.65,0.)+max(at(uv+texel*vec2(0.,3.))-.65,0.)+max(at(uv-texel*vec2(0.,3.))-.65,0.);c+=bloom*.12;
 float lum=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(lum),c,.88);c=mix(c*vec3(.91,1.035,1.02),c*vec3(1.055,1.015,.93),smoothstep(.2,.78,lum));c=(c-.18)*1.07+.18;c*=1.-.19*smoothstep(.22,.74,length(uv-.5));float grain=fract(sin(dot(gl_FragCoord.xy+floor(t*24.),vec2(12.9898,78.233)))*43758.5453)-.5;c+=grain*.013;outColor=vec4(max(c,0.),1.);}`;
 // Original procedural 32-bit radiance panorama uploaded as a mipmapped HDR texture.
 function environmentHDR(g){const w=256,h=128,data=new Float32Array(w*h*4);let sun=norm([.4,.9,.1]);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let a=(x+.5)/w*2*PI-PI,b=(y+.5)/h*PI-PI/2,d=[Math.cos(b)*Math.cos(a),Math.sin(b),Math.cos(b)*Math.sin(a)],sky=Math.max(0.,d[1]),halo=Math.pow(Math.max(0.,d.reduce((s,v,i)=>s+v*sun[i],0)),45)*6,strip=Math.pow(Math.max(0.,d[1]),8)*.7,i=(y*w+x)*4;data.set([.065+sky*.36+halo+strip,.095+sky*.52+halo*.81+strip,.09+sky*.58+halo*.53+strip*.65,1],i)}
 let tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);g.texImage2D(g.TEXTURE_2D,0,g.RGBA16F,w,h,0,g.RGBA,g.FLOAT,data);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.REPEAT);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.generateMipmap(g.TEXTURE_2D);return tex}
-function target(g,w,h){let f=g.createFramebuffer(),texture=g.createTexture(),depth=g.createRenderbuffer();g.bindTexture(g.TEXTURE_2D,texture);g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,w,h,0,g.RGBA,g.UNSIGNED_BYTE,null);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.bindRenderbuffer(g.RENDERBUFFER,depth);g.renderbufferStorage(g.RENDERBUFFER,g.DEPTH_COMPONENT16,w,h);g.bindFramebuffer(g.FRAMEBUFFER,f);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,texture,0);g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.RENDERBUFFER,depth);if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('Render target incomplete');g.bindFramebuffer(g.FRAMEBUFFER,null);return{f,texture,depth,w,h}}
-function destroy(g,o){if(o){g.deleteFramebuffer(o.f);g.deleteTexture(o.texture);g.deleteRenderbuffer(o.depth)}}
+function target(g,w,h){let f=g.createFramebuffer(),texture=g.createTexture(),depth=g.createTexture();g.bindTexture(g.TEXTURE_2D,texture);g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,w,h,0,g.RGBA,g.UNSIGNED_BYTE,null);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.bindTexture(g.TEXTURE_2D,depth);g.texImage2D(g.TEXTURE_2D,0,g.DEPTH_COMPONENT24,w,h,0,g.DEPTH_COMPONENT,g.UNSIGNED_INT,null);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.bindFramebuffer(g.FRAMEBUFFER,f);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,texture,0);g.framebufferTexture2D(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.TEXTURE_2D,depth,0);if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('Render target incomplete');g.bindFramebuffer(g.FRAMEBUFFER,null);return{f,texture,depth,w,h}}
+function destroy(g,o){if(o){g.deleteFramebuffer(o.f);g.deleteTexture(o.texture);g.deleteTexture(o.depth)}}
 export class Renderer{
- constructor(canvas,preview=false){this.canvas=canvas;let g=this.gl=canvas.getContext('webgl2',{antialias:true,alpha:false,depth:true,powerPreference:'high-performance'});if(!g)throw Error('WebGL 2 is required. Enable hardware acceleration or use Chrome.');this.program=link(g);g.useProgram(this.program);this.u={};for(let s of ['camera','right','up','forward','scale','lp[0]','lc[0]','count','torch','flash','time','weapon','mirrorTex','hdrEnvironment','resolution','reflectionPass','reflectionOn','shadowCount','shadowBodies[0]'])this.u[s]=g.getUniformLocation(this.program,s);this.level=this.buffer(preview?new Mesh():roomMesh(),false);this.dynamic=this.buffer(new Mesh(),true);this.weap=this.buffer(new Mesh(),true);g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);g.disable(g.CULL_FACE);g.clearColor(.057,.075,.065,1);this.quality='High';this.hdr=environmentHDR(g);this.dynamicScale=1;this.avgDt=.016;this.adaptClock=0;this.particles=[];this.lastCam=null;this.post=g.createProgram();g.attachShader(this.post,compile(g,g.VERTEX_SHADER,postVS));g.attachShader(this.post,compile(g,g.FRAGMENT_SHADER,postFS));g.linkProgram(this.post);if(!g.getProgramParameter(this.post,g.LINK_STATUS))throw Error(g.getProgramInfoLog(this.post));this.postVAO=g.createVertexArray();this.postU={};for(let k of ['scene','motion','texel','t','quality'])this.postU[k]=g.getUniformLocation(this.post,k);this.dust=Array.from({length:85},(_,i)=>({x:Math.sin(i*73.1)*.5+.5,y:Math.sin(i*31.7)*.5+.5,z:Math.cos(i*61.1)*.5+.5,phase:i*.71}))}
+ constructor(canvas,preview=false){this.canvas=canvas;let g=this.gl=canvas.getContext('webgl2',{antialias:true,alpha:false,depth:true,powerPreference:'high-performance'});if(!g)throw Error('WebGL 2 is required. Enable hardware acceleration or use Chrome.');this.program=link(g);g.useProgram(this.program);this.u={};for(let s of ['camera','right','up','forward','scale','lp[0]','lc[0]','count','torch','flash','time','weapon','mirrorTex','hdrEnvironment','resolution','reflectionPass','reflectionOn','shadowCount','shadowBodies[0]'])this.u[s]=g.getUniformLocation(this.program,s);this.level=this.buffer(preview?new Mesh():roomMesh(),false);this.dynamic=this.buffer(new Mesh(),true);this.weap=this.buffer(new Mesh(),true);g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);g.disable(g.CULL_FACE);g.clearColor(.057,.075,.065,1);this.quality='High';this.hdr=environmentHDR(g);this.dynamicScale=1;this.avgDt=.016;this.adaptClock=0;this.particles=[];this.lastCam=null;this.post=g.createProgram();g.attachShader(this.post,compile(g,g.VERTEX_SHADER,postVS));g.attachShader(this.post,compile(g,g.FRAGMENT_SHADER,postFS));g.linkProgram(this.post);if(!g.getProgramParameter(this.post,g.LINK_STATUS))throw Error(g.getProgramInfoLog(this.post));this.postVAO=g.createVertexArray();this.postU={};for(let k of ['scene','sceneDepth','motion','texel','t','quality','aim'])this.postU[k]=g.getUniformLocation(this.post,k);this.dust=Array.from({length:85},(_,i)=>({x:Math.sin(i*73.1)*.5+.5,y:Math.sin(i*31.7)*.5+.5,z:Math.cos(i*61.1)*.5+.5,phase:i*.71}))}
  buffer(m,dyn){let g=this.gl,b=g.createBuffer(),vao=g.createVertexArray();g.bindVertexArray(vao);g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array(m.a),dyn?g.DYNAMIC_DRAW:g.STATIC_DRAW);for(let [i,n,off]of [[0,3,0],[1,3,3],[2,3,6],[3,1,9]]){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,n,g.FLOAT,false,40,off*4)}return{b,vao,count:m.a.length/10}}
  update(buf,m){let g=this.gl;g.bindBuffer(g.ARRAY_BUFFER,buf.b);g.bufferData(g.ARRAY_BUFFER,new Float32Array(m.a),g.DYNAMIC_DRAW);buf.count=m.a.length/10;g.bindVertexArray(buf.vao);g.drawArrays(g.TRIANGLES,0,buf.count)}
  resize(){let d=(this.quality==='Low'?.64:this.quality==='Medium'?.83:Math.min(1.0,window.devicePixelRatio||1))*this.dynamicScale,w=Math.max(1,Math.floor(this.canvas.clientWidth*d)),h=Math.max(1,Math.floor(this.canvas.clientHeight*d));if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;this.gl.viewport(0,0,w,h)}}
@@ -141,7 +219,7 @@ export class Renderer{
  emit(x,y,z,type='impact'){let n=type==='blast'?40:type==='spark'?10:14;for(let i=0;i<n;i++){let a=Math.random()*PI*2,v=.8+Math.random()*3;this.particles.push({x,y,z,vx:Math.cos(a)*v,vy:Math.random()*2.5,vz:Math.sin(a)*v,life:.25+Math.random()*.7,size:.014+Math.random()*.025,type})}if(this.particles.length>400)this.particles.splice(0,this.particles.length-400)}
  particleMesh(m,camera,t,dt){for(let p of this.particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=4*dt;if(p.y<.025){p.y=.025;p.vy*=-.2}if(p.life>0){let a=Math.min(1,p.life*2);m.ell(p.x,p.y,p.z,p.size,p.size,p.size,[.9*a,.57*a,.20*a],7,3,5)}}this.particles=this.particles.filter(p=>p.life>0);if(this.quality==='Low')return;for(let d of this.dust){let x=camera[0]+(d.x-.5)*12+Math.sin(t*.29+d.phase)*.5,y=.2+d.y*2.65+Math.sin(t*.4+d.phase)*.12,z=camera[2]+(d.z-.5)*12+Math.cos(t*.22+d.phase)*.5;let a=.13+.12*Math.sin(d.phase+t*.5);m.ell(x,y,z,.009,.009,.009,[a*.8,a,a*.76],7,3,5)}}
  shadowUniform(world,camera){let g=this.gl,arr=[...(world.enemies||[]).filter(e=>!e.dead).map(e=>({x:e.x,z:e.z,r:.44})),...(world.crates||[]).map(e=>({x:e.x,z:e.z,r:.65})),...props.map(e=>({x:e.x,z:e.z,r:Math.max(e.w,e.d)*.65}))].sort((a,b)=>Math.hypot(a.x-camera[0],a.z-camera[2])-Math.hypot(b.x-camera[0],b.z-camera[2])).slice(0,18),data=new Float32Array(72);arr.forEach((o,i)=>data.set([o.x,o.z,o.r,1],i*4));g.uniform1i(this.u.shadowCount,arr.length);g.uniform4fv(this.u['shadowBodies[0]'],data)}
- postprocess(cam,t){let g=this.gl,u=this.postU;g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,this.canvas.width,this.canvas.height);g.disable(g.DEPTH_TEST);g.useProgram(this.post);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.scene.texture);g.uniform1i(u.scene,0);let prev=this.lastCam||cam,dy=Math.atan2(Math.sin(cam.yaw-prev.yaw),Math.cos(cam.yaw-prev.yaw)),dp=cam.pitch-prev.pitch,cl=(v)=>Math.max(-.021,Math.min(.021,v));g.uniform2f(u.motion,cl(dy*.43),cl(-dp*.43));g.uniform2f(u.texel,1/this.scene.w,1/this.scene.h);g.uniform1f(u.t,t);g.uniform1f(u.quality,this.quality==='Low'?0:1);g.bindVertexArray(this.postVAO);g.drawArrays(g.TRIANGLES,0,3);g.enable(g.DEPTH_TEST);this.lastCam=cam}
+ postprocess(cam,t){let g=this.gl,u=this.postU;g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,this.canvas.width,this.canvas.height);g.disable(g.DEPTH_TEST);g.useProgram(this.post);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.scene.texture);g.uniform1i(u.scene,0);g.activeTexture(g.TEXTURE2);g.bindTexture(g.TEXTURE_2D,this.scene.depth);g.uniform1i(u.sceneDepth,2);g.uniform1f(u.aim,cam.aim?1:0);let prev=this.lastCam||cam,dy=Math.atan2(Math.sin(cam.yaw-prev.yaw),Math.cos(cam.yaw-prev.yaw)),dp=cam.pitch-prev.pitch,cl=(v)=>Math.max(-.021,Math.min(.021,v));g.uniform2f(u.motion,cl(dy*.43),cl(-dp*.43));g.uniform2f(u.texel,1/this.scene.w,1/this.scene.h);g.uniform1f(u.t,t);g.uniform1f(u.quality,this.quality==='Low'?0:1);g.bindVertexArray(this.postVAO);g.drawArrays(g.TRIANGLES,0,3);g.enable(g.DEPTH_TEST);this.lastCam=cam}
  draw(world,p,opts={}){if(!p)return;this.avgDt=this.avgDt*.94+(opts.dt||.016)*.06;this.adaptClock+=(opts.dt||.016);if(this.adaptClock>1.2){this.adaptClock=0;if(this.avgDt>.034)this.dynamicScale=Math.max(.65,this.dynamicScale-.1);else if(this.avgDt<.020)this.dynamicScale=Math.min(1,this.dynamicScale+.05)}this.targets();let g=this.gl,t=opts.time??world.time??0,yaw=opts.yaw??p.yaw??0,pitch=opts.pitch??p.pitch??0,camera=opts.camera||[p.x,(p.crouch?1.24:1.65)+(p.jump||0)+(p.move?Math.sin(t*10)*.018:0),p.z],sel=lights.slice().sort((a,b)=>Math.hypot(a.x-camera[0],a.z-camera[2])-Math.hypot(b.x-camera[0],b.z-camera[2])).slice(0,this.quality==='Low'?4:8),fov=(opts.fov||77)*(p.aim?.80:1),torch=p.flash?1:0,flash=opts.fx?.flash||0;
  let m=new Mesh();for(let c of world.crates||[])if(Math.hypot(c.x-camera[0],c.z-camera[2])<25)crate(m,c);for(let e of world.enemies||[])if(Math.hypot(e.x-camera[0],e.z-camera[2])<25)human(m,e,t,true);for(let mate of Object.values(world.players||{}))if(mate.id!==p.id&&mate.connected&&Math.hypot(mate.x-camera[0],mate.z-camera[2])<30)human(m,mate,t,false);
  m.box(panel.x,.95,panel.z-.245,.11,.10,.035,world.panel?[.36,.95,.39]:[.88,.25,.13],7);m.box(exit.x,2.69,exit.z+.52,.10,.09,.035,world.panel?[.37,.95,.43]:[.8,.18,.10],7);if(!world.intel)m.box(intel.x,.108,intel.z,.30,.018,.21,[.65,.52,.22],7);
@@ -150,7 +228,9 @@ export class Renderer{
  let reflections=this.quality==='High';
  if(reflections){g.bindFramebuffer(g.FRAMEBUFFER,this.mirror.f);g.viewport(0,0,this.mirror.w,this.mirror.h);let mirrorBasis=this.begin([camera[0],-camera[1],camera[2]],yaw,-pitch,fov,t,0,0,sel);g.uniform3fv(this.u.up,mirrorBasis.up.map(x=>-x));g.uniform1f(this.u.reflectionPass,1);g.uniform1f(this.u.reflectionOn,0);g.uniform2f(this.u.resolution,this.mirror.w,this.mirror.h);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.scene.texture);g.uniform1i(this.u.mirrorTex,0);this.shadowUniform(world,camera);renderLevel()}
  g.bindFramebuffer(g.FRAMEBUFFER,this.scene.f);g.viewport(0,0,this.scene.w,this.scene.h);let basis=this.begin(camera,yaw,pitch,fov,t,torch,flash,sel);g.uniform1f(this.u.reflectionPass,0);g.uniform1f(this.u.reflectionOn,reflections?1:0);g.uniform2f(this.u.resolution,this.scene.w,this.scene.h);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);g.uniform1i(this.u.mirrorTex,0);this.shadowUniform(world,camera);renderLevel();
- if(!opts.noGun&&!p.down&&!p.dead){g.clear(g.DEPTH_BUFFER_BIT);g.uniform1f(this.u.weapon,1);let wm=new Mesh();gun(wm,p,basis,t,opts.fx||{});this.update(this.weap,wm)}this.postprocess({yaw,pitch},t)
+ // Grade and focus the world first, then render a sharp first-person viewmodel.
+ this.postprocess({yaw,pitch,aim:p.aim},t);
+ if(!opts.noGun&&!p.down&&!p.dead){g.useProgram(this.program);g.clear(g.DEPTH_BUFFER_BIT);g.uniform1f(this.u.weapon,1);g.uniform1f(this.u.reflectionOn,0);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);let wm=new Mesh();gun(wm,p,basis,t,opts.fx||{});this.update(this.weap,wm)}
  }
  preview(appearance,t){this.targets();let g=this.gl;g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,this.canvas.width,this.canvas.height);this.begin([0,1.2,3.5],PI,-.06,39,t,.7,0,[{x:1.5,y:2.6,z:2,color:[.9,.78,.6]},{x:-1,y:1.8,z:-1,color:[.25,.65,.52]}]);g.uniform1f(this.u.reflectionPass,0);g.uniform1f(this.u.reflectionOn,0);g.uniform1i(this.u.shadowCount,0);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);g.uniform1i(this.u.mirrorTex,0);let m=new Mesh();m.tube([0,-.10,0],[0,0,0],.57,.57,C.dark,4,32);human(m,{id:'preview',x:0,z:0,yaw:t*.38,appearance},t,false);this.update(this.dynamic,m)}
 }
