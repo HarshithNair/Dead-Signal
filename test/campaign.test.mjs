@@ -1,0 +1,40 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {getMap,route,blocked} from '../public/src/map.js';
+import {createWorld,addPlayer,setInput,step,result,nearby} from '../public/src/simulation.js';
+import {defaultSave,awardStars} from '../public/src/config.js';
+import {campaignGeometryStats} from '../public/src/renderer.js';
+test('all fifteen maps are unique, reachable and produce valid geometry',()=>{
+ const grids=new Set();
+ for(let level=1;level<=15;level++){
+  const map=getMap(level);grids.add(JSON.stringify(map.MAP));assert.equal(map.level,level);
+  assert.ok(map.props.length>0);assert.ok(map.crateSpawns.length>=3);
+  const points=[...map.objectives,map.exit,map.intel,...map.crateSpawns,...map.enemySpawns];
+  for(let point of points){assert.equal(blocked(point.x,point.z,.28,map),false,'blocked point '+level);assert.ok(route(map.start.x,map.start.z,point.x,point.z,map),'unreachable point '+level);}
+  const stats=campaignGeometryStats(level);assert.ok(stats.vertices>1000&&stats.finite,'invalid mesh '+level);
+ }
+ assert.equal(grids.size,15);
+});
+test('complete each mission in sequence and earn unique progression stars',()=>{
+ const save=defaultSave();
+ for(let level=1;level<=15;level++){
+  const map=getMap(level),w=createWorld('Story',123,level),p=addPlayer(w,'test');w.started=true;
+  assert.equal(w.level,level);assert.equal(p.x,map.start.x);assert.equal(p.z,map.start.z);assert.equal(p.yaw,map.yaw);
+  w.enemies=[];
+  const interactAt=q=>{p.x=q.x;p.z=q.z;p.interactClock=0;setInput(w,p.id,{interact:true});step(w,.05)};
+  interactAt(map.exit);assert.equal(w.finished,false);
+  for(let [i,o] of map.objectives.entries()){interactAt(o);assert.equal(w.stage,i+1);assert.equal(w.panel,i===map.objectives.length-1);}
+  interactAt(map.intel);assert.ok(w.intel);
+  for(let c of w.crates.slice(0,3))interactAt(c);
+  interactAt(map.exit);assert.equal(w.finished,true);
+  const r=result(w,p);assert.ok(r.objectives.includes('escape'));assert.ok(r.objectives.includes('intel'));
+  assert.ok(awardStars(save,level,r.objectives)>0);assert.equal(awardStars(save,level,r.objectives),0);
+  assert.equal(save.unlocked,Math.min(15,level+1));
+ }
+});
+test('per-mission state is independent across concurrent worlds',()=>{
+ const a=createWorld('Normal',1,2),b=createWorld('Normal',2,15);
+ const pa=addPlayer(a,'a'),pb=addPlayer(b,'b');
+ assert.notDeepEqual([pa.x,pa.z],[pb.x,pb.z]);assert.notEqual(a.enemies.length,b.enemies.length);
+ assert.equal(a.stage,0);assert.equal(b.stage,0);
+});

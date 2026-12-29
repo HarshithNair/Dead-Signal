@@ -1,3 +1,4 @@
+import {buildCampaign} from './missions.js';
 export const CELL=1.65,W=31,H=25;
 export const MAP=Array.from({length:H},(_,z)=>Array.from({length:W},(_,x)=>x===0||z===0||x===W-1||z===H-1?1:0));
 function wall(x1,z1,x2,z2,open=[]){for(let z=z1;z<=z2;z++)for(let x=x1;x<=x2;x++)if(!open.some(([a,b])=>a===x&&b===z))MAP[z][x]=1}
@@ -20,9 +21,14 @@ export const props=[
 [20,18,1.5,.8,.85,'shelf'],[28,18,1.8,.8,.9,'shelf'],[21,22,1.7,.7,.9,'table'],
 [13,3,.85,.55,1,'barrel'],[17,10,.8,.7,.85,'barrel'],[13,17,1,.7,.8,'barrel']
 ].map(([x,z,w,d,h,type])=>({...at(x,z),w,d,h,type}));
-export function blocked(x,z,r=.28){if(!Number.isFinite(x)||!Number.isFinite(z))return true;for(const dx of [-r,r])for(const dz of [-r,r]){let a=Math.floor((x+dx)/CELL),b=Math.floor((z+dz)/CELL);if(MAP[b]?.[a]!==0)return true}
+export function blocked(x,z,r=.28,map=getMap(1)){const {MAP,props}=map;if(!Number.isFinite(x)||!Number.isFinite(z))return true;for(const dx of [-r,r])for(const dz of [-r,r]){let a=Math.floor((x+dx)/CELL),b=Math.floor((z+dz)/CELL);if(MAP[b]?.[a]!==0)return true}
  for(const p of props)if(Math.abs(x-p.x)<p.w/2+r&&Math.abs(z-p.z)<p.d/2+r)return true;return false}
-export function los(x,z,ex,ez){let d=Math.hypot(ex-x,ez-z);for(let s=.2;s<d;s+=.25){let a=x+(ex-x)*s/d,b=z+(ez-z)*s/d;if(MAP[Math.floor(b/CELL)]?.[Math.floor(a/CELL)]!==0)return false}return true}
-export function route(x,z,tx,tz){let sx=Math.floor(x/CELL),sz=Math.floor(z/CELL),gx=Math.floor(tx/CELL),gz=Math.floor(tz/CELL);let start=sz*W+sx,goal=gz*W+gx;if(start===goal)return {x:tx,z:tz};let prev=new Int32Array(W*H).fill(-1),q=[start];prev[start]=start;
- for(let i=0;i<q.length;i++){let n=q[i];if(n===goal){let k=n;while(prev[k]!==start&&k!==start)k=prev[k];return at(k%W,Math.floor(k/W))}let a=n%W,b=Math.floor(n/W);for(let [xx,zz]of [[a+1,b],[a-1,b],[a,b+1],[a,b-1]]){let k=zz*W+xx;if(MAP[zz]?.[xx]===0&&prev[k]===-1&&!blocked(at(xx,zz).x,at(xx,zz).z,.18)){prev[k]=n;q.push(k)}}}return null}
+export function los(x,z,ex,ez,map=getMap(1)){const {MAP}=map;let d=Math.hypot(ex-x,ez-z);for(let s=.2;s<d;s+=.25){let a=x+(ex-x)*s/d,b=z+(ez-z)*s/d;if(MAP[Math.floor(b/CELL)]?.[Math.floor(a/CELL)]!==0)return false}return true}
+export function route(x,z,tx,tz,map=getMap(1)){const {MAP}=map;let sx=Math.floor(x/CELL),sz=Math.floor(z/CELL),gx=Math.floor(tx/CELL),gz=Math.floor(tz/CELL);let start=sz*W+sx,goal=gz*W+gx;if(start===goal)return {x:tx,z:tz};let prev=new Int32Array(W*H).fill(-1),q=[start];prev[start]=start;
+ for(let i=0;i<q.length;i++){let n=q[i];if(n===goal){let k=n;while(prev[k]!==start&&k!==start)k=prev[k];return at(k%W,Math.floor(k/W))}let a=n%W,b=Math.floor(n/W);for(let [xx,zz]of [[a+1,b],[a-1,b],[a,b+1],[a,b-1]]){let k=zz*W+xx;if(MAP[zz]?.[xx]===0&&prev[k]===-1&&!blocked(at(xx,zz).x,at(xx,zz).z,.18,map)){prev[k]=n;q.push(k)}}}return null}
 export const lights=[[4,6],[9,3],[15,3],[15,10],[15,16],[15,22],[5,12],[4,20],[24,5],[25,12],[25,20]].map(([x,z],i)=>({...at(x,z),y:3.05,color:i%3===0?[.96,.72,.42]:[.55,.78,.68]}));
+
+const DAY_ZERO={level:1,MAP,W,H,CELL,start,exit,panel,intel,props,lights,crateSpawns,enemySpawns,yaw:Math.PI/2,killTarget:8,supplyTarget:3,theme:null,objectives:[{...panel,action:'Restore evacuation power',done:'Evacuation power restored',kind:'console'}]};
+const campaignMaps=[DAY_ZERO,...buildCampaign(CELL,W,H)];
+export const getMap=level=>campaignMaps[(Number.isInteger(level)&&level>=1&&level<=15?level:1)-1];
+export const objectiveFor=world=>getMap(world.level).objectives[world.stage||0]||null;

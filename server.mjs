@@ -11,12 +11,12 @@ const server=http.createServer(async(req,res)=>{try{let url=new URL(req.url,'htt
 const wss=new WebSocket.Server({server,maxPayload:8192,perMessageDeflate:false});const rooms=new Map();
 const send=(ws,msg)=>{if(ws.readyState===1)ws.send(JSON.stringify(msg))};
 function broadcast(room,msg){for(let ws of room.clients.values())send(ws,msg)}
-function lobby(room){broadcast(room,{type:'lobby',code:room.code,host:room.host,players:Object.values(room.world.players).map(({id,name,connected})=>({id,name,connected,ready:room.ready.has(id)})),started:room.world.started,public:room.public})}
+function lobby(room){broadcast(room,{type:'lobby',code:room.code,host:room.host,players:Object.values(room.world.players).map(({id,name,connected})=>({id,name,connected,ready:room.ready.has(id)})),started:room.world.started,level:room.world.level,public:room.public})}
 function clean(ws){let r=rooms.get(ws.room);if(r&&r.clients.get(ws.pid)===ws){r.clients.delete(ws.pid);let p=r.world.players[ws.pid];if(p){p.connected=false;p.input={}}r.ready.delete(ws.pid);if(!r.world.started&&r.host===ws.pid){r.host=[...r.clients.keys()][0]||r.host}r.last=Date.now();lobby(r)}}
 const code=()=>randomBytes(3).toString('hex').toUpperCase(),uid=()=>randomBytes(12).toString('hex');
 wss.on('connection',ws=>{ws.on('error',()=>{});ws.on('close',()=>clean(ws));ws.on('message',raw=>{let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m!=='object')return;
  if(m.type==='host'||m.type==='join'||m.type==='match'||m.type==='resume'){clean(ws);let room,id;
- if(m.type==='host'||m.type==='match'){if(m.type==='match')room=[...rooms.values()].find(r=>r.public&&!r.world.started&&Object.keys(r.world.players).length<4);if(!room){let c=code();room={code:c,world:createWorld(m.difficulty),clients:new Map(),tokens:new Map(),ready:new Set(),host:null,public:m.type==='match',last:Date.now()};rooms.set(c,room)}}
+ if(m.type==='host'||m.type==='match'){if(m.type==='match')room=[...rooms.values()].find(r=>r.public&&!r.world.started&&r.world.level===(Number.isInteger(m.level)&&m.level>=1&&m.level<=15?m.level:1)&&Object.keys(r.world.players).length<4);if(!room){let c=code();room={code:c,world:createWorld(m.difficulty,Date.now(),m.level),clients:new Map(),tokens:new Map(),ready:new Set(),host:null,public:m.type==='match',last:Date.now()};rooms.set(c,room)}}
  else room=rooms.get(String(m.code||'').toUpperCase());
  if(!room)return send(ws,{type:'error',message:'Room not found.'});
  if(m.type==='resume'){id=[...room.tokens.entries()].find(([id,token])=>token===m.token)?.[0];if(!id)return send(ws,{type:'error',message:'Reconnection token invalid.'});let p=room.world.players[id];if(!p)return;let prev=room.clients.get(id);if(prev&&prev!==ws)prev.close();p.connected=true;p.input={}}
