@@ -1,6 +1,6 @@
 # DEAD SIGNAL — The Genesis Protocol
 
-Original browser-based survival-horror FPS. Pre-alpha v0.5, featuring all fifteen playable campaign missions.
+Original browser-based survival-horror FPS. Pre-alpha v0.6, featuring all fifteen playable campaign missions.
 
 ## Start
 
@@ -25,6 +25,14 @@ Open http://localhost:4173 in Chrome or another WebGL 2 browser.
 ## Current scope
 
 All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural audio, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. Depth of field, PBR and material wear remain enabled on lower graphics presets, while High enables planar wet-floor reflections. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+
+## Cinematic graphics update 0.6
+
+The default renderer now applies original photo-derived-style diffuse atlases and layered surface materials across all fifteen missions: worn concrete, plaster, steel, wood, ceramic, asphalt, canvas, skin and brick. Material variation, dirt, undercoat, oxidized metal, photo-derived micro-normal detail and roughness are combined in the PBR shader. The game includes a low-angle warm sun and analytic sky on outdoor maps, a 1536px directional depth-shadow map on Medium/High, and height-dependent fog everywhere. Interior maps retain the horror-focused practical lights and flashlights.
+
+Close-range character meshes use subdivided smooth geometry with sculpted heads, variable cross-section limbs, fitted cloth, cuffs and asymmetrical infected motion. Four original face textures are projected onto the actual 3D surfaces; customization and multiplayer survivor appearances are preserved. Nearby crates and first-person weapons receive smoothly rounded, tessellated bevels. The Flood additionally has brick joints, window frames, cornices, drainage pipes and climbing vegetation. Far character meshes remain lower-density for performance; dynamic resolution is retained. The face and material atlases have procedural loading/error fallbacks.
+
+These textures are original AI-generated photographic-style images, not scanned assets. Meshes are procedural, and the lighting is a real-time approximation rather than ray tracing. Two survivor and two infected face textures are the initial set; the male face has faint baked stubble even when beard style is set to None. See [texture asset notes](public/textures/README.md).
 
 ## Campaign update 0.5
 

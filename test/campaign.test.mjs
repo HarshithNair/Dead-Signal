@@ -38,3 +38,24 @@ test('per-mission state is independent across concurrent worlds',()=>{
  assert.notDeepEqual([pa.x,pa.z],[pb.x,pb.z]);assert.notEqual(a.enemies.length,b.enemies.length);
  assert.equal(a.stage,0);assert.equal(b.stage,0);
 });
+
+test('close-up character meshes have higher detail and valid finite geometry',async()=>{
+ const {characterGeometryStats}=await import('../public/src/renderer.js');
+ for(const infected of [true,false]){
+  const near=characterGeometryStats(true,infected),far=characterGeometryStats(false,infected);
+  assert.ok(near.finite&&far.finite);
+  assert.ok(near.vertices>far.vertices*2.5);
+ }
+});
+
+test('both generated texture atlases are valid square PNGs included in the project',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {MATERIAL_ATLAS_PATH,FACE_ATLAS_PATH,MATERIAL_LAYERS}=await import('../public/src/materials.js');
+ assert.equal(MATERIAL_LAYERS,13);
+ for(const path of [MATERIAL_ATLAS_PATH,FACE_ATLAS_PATH]){
+  const bytes=await readFile(new URL('../public'+path,import.meta.url));
+  assert.equal(bytes.toString('hex',0,8),'89504e470d0a1a0a');
+  assert.equal(bytes.readUInt32BE(16),bytes.readUInt32BE(20));
+  assert.ok(bytes.readUInt32BE(16)>=1024);
+ }
+});
