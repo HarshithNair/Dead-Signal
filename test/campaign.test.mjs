@@ -48,14 +48,24 @@ test('close-up character meshes have higher detail and valid finite geometry',as
  }
 });
 
-test('both generated texture atlases are valid square PNGs included in the project',async()=>{
+test('all generated texture atlases are valid square PNGs included in the project',async()=>{
  const {readFile}=await import('node:fs/promises');
- const {MATERIAL_ATLAS_PATH,FACE_ATLAS_PATH,MATERIAL_LAYERS}=await import('../public/src/materials.js');
- assert.equal(MATERIAL_LAYERS,13);
- for(const path of [MATERIAL_ATLAS_PATH,FACE_ATLAS_PATH]){
+ const {MATERIAL_ATLAS_PATH,FACE_ATLAS_PATH,INFECTED_ATLAS_PATH,MATERIAL_LAYERS}=await import('../public/src/materials.js');
+ assert.equal(MATERIAL_LAYERS,17);
+ for(const path of [MATERIAL_ATLAS_PATH,FACE_ATLAS_PATH,INFECTED_ATLAS_PATH]){
   const bytes=await readFile(new URL('../public'+path,import.meta.url));
   assert.equal(bytes.toString('hex',0,8),'89504e470d0a1a0a');
   assert.equal(bytes.readUInt32BE(16),bytes.readUInt32BE(20));
   assert.ok(bytes.readUInt32BE(16)>=1024);
+ }
+});
+
+test('all four new infected variants have valid close and distant meshes in idle, moving and attacking poses',async()=>{
+ const {INFECTED_PROFILES,characterGeometryStats}=await import('../public/src/renderer.js');
+ assert.equal(INFECTED_PROFILES.length,4);assert.equal(new Set(INFECTED_PROFILES.map(p=>p.name)).size,4);
+ for(let variant=0;variant<4;variant++)for(const state of ['idle','chase','attack']){
+  const near=characterGeometryStats(true,true,variant,state),far=characterGeometryStats(false,true,variant,state);
+  assert.ok(near.finite&&far.finite);
+  assert.ok(near.vertices>far.vertices*2);
  }
 });

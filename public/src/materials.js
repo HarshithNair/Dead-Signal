@@ -1,12 +1,13 @@
 // Original generated diffuse atlases, split into a shared mipmapped texture array.
 // 0-8: concrete, plaster, steel, oak, ceramic, asphalt, canvas, skin, brick.
-// 9-12: male survivor, female survivor, infected A, infected B.
+// 9-12: male/female survivor and legacy infected fallback; 13-16: four new infected profiles.
 export const MATERIAL_ATLAS_PATH='/textures/material-atlas-v1.png';
 export const FACE_ATLAS_PATH='/textures/face-atlas-v1.png';
-export const MATERIAL_LAYERS=13;
+export const INFECTED_ATLAS_PATH='/textures/infected-atlas-v2.png';
+export const MATERIAL_LAYERS=17;
 export function createMaterialAtlas(gl){
  const texture=gl.createTexture(),means=new Float32Array(MATERIAL_LAYERS*3).fill(.5),size=512;
- const info={texture,means,ready:false,faceReady:false};
+ const info={texture,means,ready:false,faceReady:false,infectedReady:false};
  const active=gl.getParameter(gl.ACTIVE_TEXTURE);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D_ARRAY,texture);
  gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,size,size,MATERIAL_LAYERS,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -31,5 +32,5 @@ export function createMaterialAtlas(gl){
   };
   image.onerror=()=>console.warn('DEAD SIGNAL: texture atlas unavailable; procedural fallback active',path);image.src=path;
  };
- load(MATERIAL_ATLAS_PATH,3,0,'ready');load(FACE_ATLAS_PATH,2,9,'faceReady');return info;
+ load(MATERIAL_ATLAS_PATH,3,0,'ready');load(FACE_ATLAS_PATH,2,9,'faceReady');load(INFECTED_ATLAS_PATH,2,13,'infectedReady');return info;
 }

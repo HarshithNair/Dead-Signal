@@ -2,3 +2,5 @@
 /* HUD never intercepts first-person mouse clicks. */
 #hud,#hud *{pointer-events:none}
 #game{touch-action:none;outline:none}
+
+.infected-grid{align-items:start}.infected-preview{height:clamp(360px,65vh,680px)}.infected-card .field{margin:18px 0}.infected-card p{color:var(--muted);line-height:1.6;min-height:52px}.infected-card select{width:100%}.infected-card h2{font-size:clamp(28px,3.8vw,56px)}@media(max-height:760px){.menu-content h1{font-size:clamp(65px,9vw,112px);margin:15px 0}.menu-content .tagline{margin:12px 0 14px}.menu nav button{padding:11px 15px}.menu-content{transform:translateY(-49%)}}

@@ -1,6 +1,6 @@
 # DEAD SIGNAL — The Genesis Protocol
 
-Original browser-based survival-horror FPS. Pre-alpha v0.6, featuring all fifteen playable campaign missions.
+Original browser-based survival-horror FPS. Pre-alpha v0.7, featuring all fifteen playable campaign missions.
 
 ## Start
 
@@ -25,6 +25,12 @@ Open http://localhost:4173 in Chrome or another WebGL 2 browser.
 ## Current scope
 
 All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural audio, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. Depth of field, PBR and material wear remain enabled on lower graphics presets, while High enables planar wet-floor reflections. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+
+## Infected appearance update 0.7
+
+Four original infected appearance profiles replace the generic zombie mesh throughout the campaign and co-op. Each has its own sculpted face, photographic-style head albedo, body proportions, hair, clothing, darkened eye sockets, mottled skin, irregular red-brown staining, asymmetric posture and moving / reaching / attacking poses. The Wasted is emaciated and shirtless; The Turned wears a damaged suit and tie; The Hollow has long ragged hair and a distressed top; The Ravaged is a broader worker in damaged clothing. The infected are visual variants, not separate gameplay classes: existing walker and runner behavior, damage, collision and progression are unchanged.
+
+The main menu now includes **Infected Field Guide**, which renders the same live 3D models used in game, with close-up/full-body views and idle, shamble, runner and lunge motion options. Close models retain higher-detail surfaces; distant meshes are simplified. New original face albedos blend into the geometry, with the prior atlas and procedural shading as loading fallbacks. These remain procedural browser-game models with projected textures, not motion-captured or scanned AAA characters.
 
 ## Cinematic graphics update 0.6
 
