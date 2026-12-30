@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DEAD SIGNAL — THE GENESIS PROTOCOL</title><link rel="stylesheet" href="./style.css"></head>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DEAD SIGNAL — THE GENESIS PROTOCOL</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./menu.css"></head>
 <body><main id="root"><canvas id="game"></canvas><div id="vignette"></div><div id="damage"></div><div id="hud" hidden>
 <div class="mission"><div class="eyebrow" id="mission-act">ACT I — THE OUTBREAK</div><h2 id="mission-title">DAY ZERO</h2><div id="objective"></div><div id="distance"></div></div>
 <div class="compass" id="compass">N</div><div class="minimap"><canvas id="map" width="180" height="140"></canvas><div class="map-label" id="map-label">SECTOR 01 · LIVE</div></div>
@@ -6,10 +6,25 @@
 <div id="radio" class="radio"><span>GENESIS EMERGENCY BAND</span><p>Find the evacuation power panel. Stay out of the infected corridors.</p></div>
 <div class="bottom-hud"><div class="vitals"><div class="label"><span>HEALTH</span><strong id="health">100</strong></div><div class="meter"><i id="healthbar"></i></div><div class="label"><span>STAMINA</span><strong id="stamina">100</strong></div><div class="meter thin"><i id="staminabar"></i></div><div class="tiny" id="infection"></div></div><div class="tools"><span><kbd>H</kbd> MED <b id="meds">1</b></span><span><kbd>G</kbd> GRENADE <b id="grenades">1</b></span><span><kbd>F</kbd> LIGHT <b id="battery">100</b></span></div><div class="ammo"><div id="weapon">M17 SIDEARM</div><div><strong id="mag">12</strong><span id="reserve">/ 60</span></div><div id="reload">R · RELOAD</div></div></div>
 <div id="team"></div><div id="lookhint">CLICK THE GAME TO CAPTURE MOUSE</div></div>
-<section id="menu" class="screen menu">
-<div class="topbar"><span>GENESIS // PROTOCOL 01</span><span>PRE-ALPHA · BUILD 0.7</span></div>
-<div class="menu-content"><div class="eyebrow stripe">THE OUTBREAK HAS BEGUN</div><h1>DEAD<br><span>SIGNAL</span></h1><div class="subtitle">THE GENESIS PROTOCOL</div><p class="tagline">Humanity didn't create a cure.<br>It created its extinction.</p><nav><button data-to="custom" class="primary">NEW CAMPAIGN <span>↗</span></button><button data-to="campaign">CONTINUE / MISSION SELECT</button><button data-to="lobby">CO-OP MULTIPLAYER</button><button data-to="custom">CHARACTER CUSTOMIZATION</button><button data-to="armoury">ARMOURY</button><button data-to="infected">INFECTED FIELD GUIDE</button><button data-to="settings">SETTINGS</button></nav></div>
-<div class="menu-footer"><span>01 / DAY ZERO</span><span>ORIGINAL SURVIVAL HORROR · DESKTOP</span><span id="menu-stars">★ 0 STARS</span></div>
+<section id="menu" class="screen menu desk-menu">
+  <div class="desk-scene" aria-hidden="true"></div>
+  <article class="menu-content field-note" aria-label="Dead Signal main menu">
+    <header class="note-meta"><span>GENESIS // PROTOCOL 01</span><span>PRE-ALPHA · BUILD 0.8</span></header>
+    <div class="note-outbreak">THE OUTBREAK HAS BEGUN</div>
+    <h1>DEAD<span>SIGNAL</span></h1>
+    <div class="note-subtitle">THE GENESIS PROTOCOL</div>
+    <p class="note-tagline">Humanity didn't create a cure.<br>It created its extinction.</p>
+    <nav aria-label="Main menu">
+      <button data-to="custom" class="primary campaign-mark"><span>NEW CAMPAIGN</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+      <button data-to="campaign"><span>CONTINUE / MISSION SELECT</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+      <button data-to="lobby"><span>CO-OP MULTIPLAYER</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+      <button data-to="custom"><span>CHARACTER CUSTOMIZATION</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+      <button data-to="armoury"><span>ARMOURY</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+      <button data-to="infected"><span>INFECTED FIELD GUIDE</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+      <button data-to="settings"><span>SETTINGS</span><span class="note-arrow" aria-hidden="true">↗</span></button>
+    </nav>
+    <footer class="note-footer"><div class="note-progress"><span>01 / DAY ZERO</span><span id="menu-stars">★ 0 STARS</span></div><span class="note-edition">ORIGINAL SURVIVAL HORROR · DESKTOP</span></footer>
+  </article>
 </section>
 <section id="panel" class="screen panel" hidden><div class="panel-head"><button id="back">← BACK</button><span id="panel-title"></span><span id="panel-stars"></span></div><div id="panel-body"></div></section>
 <section id="pause" class="screen center-screen" hidden><div class="dialog"><div class="eyebrow">MISSION SUSPENDED</div><h2>PAUSED</h2><button class="primary" id="resume">RESUME</button><button id="restart">RESTART MISSION</button><button id="inventory">INVENTORY</button><button id="quit">RETURN TO MENU</button><p>In co-op, the world keeps running.</p></div></section>

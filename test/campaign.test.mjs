@@ -69,3 +69,15 @@ test('all four new infected variants have valid close and distant meshes in idle
   assert.ok(near.vertices>far.vertices*2);
  }
 });
+
+test('main menu preserves all seven actions, star display and original PNG artwork',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+ const menu=html.match(/<section id="menu"[\s\S]*?<\/section>/)[0];
+ assert.deepEqual([...menu.matchAll(/data-to="([^"]+)"/g)].map(m=>m[1]),['custom','campaign','lobby','custom','armoury','infected','settings']);
+ assert.match(menu,/id="menu-stars"/);
+ for(const name of ['field-note.png','communications-desk.png']){
+  const bytes=await readFile(new URL('../public/textures/menu/'+name,import.meta.url));
+  assert.equal(bytes.toString('hex',0,8),'89504e470d0a1a0a');
+ }
+});
