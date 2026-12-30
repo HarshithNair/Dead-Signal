@@ -1,6 +1,6 @@
 # DEAD SIGNAL — The Genesis Protocol
 
-Original browser-based survival-horror FPS. Pre-alpha v0.8, featuring all fifteen playable campaign missions.
+Original browser-based survival-horror FPS. Pre-alpha v0.9, featuring all fifteen playable campaign missions.
 
 ## Start
 
@@ -25,6 +25,10 @@ Open http://localhost:4173 in Chrome or another WebGL 2 browser.
 ## Current scope
 
 All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural audio, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. Depth of field, PBR and material wear remain enabled on lower graphics presets, while High enables planar wet-floor reflections. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+
+## Survivor customization update 0.9
+
+The female survivor now has distinct sculpted facial anatomy, narrower shoulders and neck, proportioned hips, waist and limbs, fitted clothing, and a long layered hairstyle selected by default when first switching to Female. Long hair, ponytail and braids are independently modeled with continuous tapered locks that move subtly with the survivor, and use a dedicated hair material. Short and bald options remain available. Separate remembered hair choices keep switching reversible, and the male beard controls remain available on the male survivor. The preview has full-body, portrait and back views with more even studio-style lighting. These are procedurally modeled characters using the existing original face textures, not scanned characters; the same meshes are used for the other survivors visible in the co-op game, and collision, stats and progression are unchanged.
 
 ## Field-note main menu update 0.8
 

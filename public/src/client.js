@@ -1,13 +1,13 @@
 import {Renderer,INFECTED_PROFILES} from './renderer.js';
 import {createWorld,addPlayer,setInput,step,result,nearby,dist} from './simulation.js';
-import {LEVELS,WEAPONS,DIFFICULTIES,defaultSave,awardStars,buyWeapon} from './config.js';
+import {LEVELS,WEAPONS,DIFFICULTIES,defaultSave,awardStars,buyWeapon,switchSurvivorBody} from './config.js';
 import {getMap,objectiveFor} from './map.js';
 const $=id=>document.getElementById(id),canvas=$('game'),saveKey='dead-signal-save-v1';
 let save=defaultSave();try{const s=JSON.parse(localStorage.getItem(saveKey));if(s)save={...save,...s,settings:{...save.settings,...s.settings},appearance:{...save.appearance,...s.appearance}}}catch{}
 const persist=()=>{try{localStorage.setItem(saveKey,JSON.stringify(save))}catch{}};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let activeLevel=1,recon=false,renderer,preview,world=createWorld('Normal',83),id='local',mode='menu',yaw=Math.PI/2,pitch=0,paused=false,done=false,online=false,ws=null,room=null,token=null,lobby=null,lastEvent=0,clock=0,last=performance.now(),stepClock=0,notifyUntil=0,hitUntil=0,damageUntil=0,keys=new Set(),actions={},fire=false,aim=false,mouseLast=null,fx={recoil:0,flash:0};
-const player=()=>world.players[id];let audio,master,infectedPreview=null;
+const player=()=>world.players[id];let audio,master,infectedPreview=null,survivorView='body';
 function setupAudio(){try{if(!audio){audio=new (window.AudioContext||window.webkitAudioContext)();master=audio.createGain();master.gain.value=save.settings.volume*.55;master.connect(audio.destination)}audio.resume()}catch{}}
 function sound(kind,pan=0){if(!audio)return;try{let len=kind==='shoot'?.23:kind==='blast'?.65:kind==='attack'?.35:.13,n=Math.floor(audio.sampleRate*len),b=audio.createBuffer(1,n,audio.sampleRate),d=b.getChannelData(0),slow=0;for(let i=0;i<n;i++){let r=Math.random()*2-1;slow=.79*slow+.21*r;d[i]=(kind==='shoot'?r*.65+slow*.35:slow)*Math.exp(-i/n*5)}let s=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain(),p=audio.createStereoPanner();s.buffer=b;f.type='lowpass';f.frequency.value=kind==='shoot'?5100:kind==='reload'?2600:650;g.gain.value=kind==='shoot'?.95:.42;p.pan.value=clamp(pan,-1,1);s.connect(f).connect(g).connect(p).connect(master);s.start()}catch{}}
 function error(s){$('error').textContent=s;$('error').hidden=false;setTimeout(()=>$('error').hidden=true,6500)}
@@ -25,8 +25,22 @@ function pause(){if(mode!=='hud')return;paused=true;release();if(online)sendInpu
 function resume(){paused=false;show('hud');capture()}
 function view(name){show('panel');$('panel-title').textContent=name.toUpperCase();let b=$('panel-body');b.innerHTML='';return b}
 const options={body:['Male','Female'],skin:['Warm','Fair','Deep','Olive'],hair:['Crew cut','Buzz cut','Undercut','Long','Ponytail','Braids','Bald'],hairColor:['Dark','Brown','Blond','Silver'],beard:['None','Stubble','Short beard','Full beard','Moustache'],outfit:['Field jacket','Hoodie','Leather jacket','Tactical vest','T-shirt'],pants:['Cargo','Jeans','Tactical'],accessory:['None','Cap','Sunglasses']};
-function field(parent,k,opts,value,fn){let d=document.createElement('div');d.className='field';let l=document.createElement('label');l.textContent=k.replace(/[A-Z]/g,m=>' '+m).toUpperCase();let s=document.createElement('select');for(let x of opts){let o=document.createElement('option');o.textContent=x;o.value=x;s.append(o)}s.value=value;s.onchange=()=>fn(typeof opts[0]==='number'?Number(s.value):s.value);d.append(l,s);parent.append(d)}
-function custom(){let b=view('Survivor profile');b.innerHTML='<div class="custom-grid"><div class="preview"><canvas id="preview"></canvas><div class="eyebrow">LIVE 3D PREVIEW</div></div><div class="card"><h2>IDENTITY</h2><div class="fields" id="fields"></div><button class="primary wide" id="deploy">DEPLOY — CAMPAIGN</button><button class="wide" id="save-profile">SAVE PROFILE</button></div></div>';for(let [k,v]of Object.entries(options))field($('fields'),k,v,save.appearance[k],x=>{save.appearance[k]=x;persist()});try{preview=new Renderer($('preview'),true)}catch(e){error(e.message)}$('deploy').onclick=startSolo;$('save-profile').onclick=menu}
+function field(parent,k,opts,value,fn){let d=document.createElement('div');d.className='field';let l=document.createElement('label');l.textContent=k.replace(/[A-Z]/g,m=>' '+m).toUpperCase();let s=document.createElement('select');s.id='field-'+k;l.htmlFor=s.id;for(let x of opts){let o=document.createElement('option');o.textContent=x;o.value=x;s.append(o)}s.value=value;s.onchange=()=>fn(typeof opts[0]==='number'?Number(s.value):s.value);d.append(l,s);parent.append(d)}
+function custom(){
+ let b=view('Survivor profile');survivorView='body';
+ b.innerHTML='<div class="custom-grid"><div class="preview survivor-preview"><canvas id="preview"></canvas><div class="preview-controls"><label for="survivor-view">VIEW</label><select id="survivor-view"><option value="body">Full body</option><option value="portrait">Portrait</option><option value="back">Back</option></select></div></div><div class="card"><h2>IDENTITY</h2><div class="fields" id="fields"></div><button class="primary wide" id="deploy">DEPLOY — CAMPAIGN</button><button class="wide" id="save-profile">SAVE PROFILE</button></div></div>';
+ function renderFields(){
+  const fields=$('fields');fields.replaceChildren();
+  for(let [k,v]of Object.entries(options)){
+   if(k==='beard'&&save.appearance.body==='Female')continue;
+   field(fields,k,v,save.appearance[k],x=>{if(k==='body'){switchSurvivorBody(save,x);renderFields()}else save.appearance[k]=x;persist()});
+  }
+ }
+ renderFields();
+ $('survivor-view').onchange=e=>survivorView=e.target.value;
+ try{preview=new Renderer($('preview'),true)}catch(e){error(e.message)}
+ $('deploy').onclick=()=>startSolo();$('save-profile').onclick=menu;
+}
 function campaign(){let b=view('Campaign');b.innerHTML='<h2>CAMPAIGN</h2><p>Complete missions to advance. Recon lets you explore any location without awarding progression stars.</p><div class="list" id="missions"></div>';LEVELS.forEach(([title,location,act],i)=>{let level=i+1,locked=level>save.unlocked,map=getMap(level),d=document.createElement('div');d.className='card';d.innerHTML='<div class="eyebrow">MISSION '+String(level).padStart(2,'0')+' · '+esc(act)+'</div><h3>'+esc(title)+'</h3><p>'+esc(location)+'</p><p class="small">'+map.objectives.length+' PRIMARY OBJECTIVE'+(map.objectives.length===1?'':'S')+' · ★ '+(save.missions[level]?.length||0)+' / 5</p><button class="wide '+(locked?'':'primary')+'">'+(locked?'RECON / EXPLORE':'DEPLOY')+'</button>';d.querySelector('button').onclick=()=>startSolo(level,locked);$('missions').append(d)})}
 function armoury(){let b=view('Armoury');b.innerHTML='<h2>WEAPON LOCKER</h2><p>Earn unique stars, purchase and equip new weapons.</p><div class="list" id="weapons"></div>';for(let w of WEAPONS){let own=save.owned.includes(w.id),eq=save.equipped===w.id,lock=w.level>save.unlocked,d=document.createElement('div');d.className='card '+(lock?'locked':'');d.innerHTML='<div class="eyebrow">'+w.category+' · LEVEL '+w.level+'</div><h3>'+w.name+'</h3><p>Damage '+w.damage+' · Magazine '+w.mag+'</p><p class="small">'+(w.cost===null?'MISSION LOOT':own?'OWNED':'★ '+w.cost)+'</p><button class="wide" '+(eq||lock||w.cost===null||(!own&&save.stars<w.cost)?'disabled':'')+'>'+(eq?'EQUIPPED':own?'EQUIP':lock?'LOCKED':w.cost===null?'LOOT ONLY':'PURCHASE')+'</button>';d.querySelector('button').onclick=()=>{if(own)save.equipped=w.id;else buyWeapon(save,w.id);persist();armoury()};$('weapons').append(d)}}
 function infectedGuide(){
@@ -64,6 +78,6 @@ let net=0,frameCount=0,frameStart=performance.now();
 function frame(now){frameCount++;if(now-frameStart>1000){document.body.dataset.fps=String(Math.round(frameCount*1000/(now-frameStart)));frameStart=now;frameCount=0}let dt=Math.min(.05,(now-last)/1000);last=now;clock+=dt;fx.flash=Math.max(0,fx.flash-dt*12);fx.recoil=Math.max(0,fx.recoil-dt*6);if(mode==='hud'&&player()){
  if(!online){setInput(world,id,input());actions={};step(world,dt)}else{net+=dt;if(net>.04){sendInput();net=0}}
  let p=player();for(let e of world.events)if(e.id>lastEvent){eventFX(e);lastEvent=e.id}if(p.move){stepClock-=dt;if(stepClock<=0){sound('step');stepClock=p.sprint?.25:.43}}hud(p);renderer?.draw(world,p,{yaw,pitch,fov:save.settings.fov,fx,dt});if(world.finished||world.failed)endMission(world.finished)
- }else if(mode==='menu'){/* The diegetic command-desk menu is rendered by CSS; no offscreen world draw needed. */}else if(preview){if(infectedPreview)preview.previewInfected(infectedPreview.variant,clock,infectedPreview.close,infectedPreview.pose);else preview.preview(save.appearance,clock)}
+ }else if(mode==='menu'){/* The diegetic command-desk menu is rendered by CSS; no offscreen world draw needed. */}else if(preview){if(infectedPreview)preview.previewInfected(infectedPreview.variant,clock,infectedPreview.close,infectedPreview.pose);else preview.preview(save.appearance,clock,survivorView)}
  requestAnimationFrame(frame)}
 document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>({custom,campaign,armoury,settings,infected:infectedGuide,lobby:lobbyView}[b.dataset.to]?.()));$('back').onclick=()=>paused?resume():menu();$('resume').onclick=resume;$('restart').onclick=()=>startSolo(activeLevel,recon);$('inventory').onclick=inventory;$('quit').onclick=menu;$('end-menu').onclick=menu;$('next-mission').onclick=()=>startSolo(Math.min(15,activeLevel+1));$('retry').onclick=()=>startSolo(activeLevel,recon);show('menu');requestAnimationFrame(frame);

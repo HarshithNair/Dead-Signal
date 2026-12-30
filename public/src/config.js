@@ -10,6 +10,15 @@ export const WEAPONS=[
 {id:'xbow',name:'FIELD CROSSBOW',category:'Special',mag:1,damage:100,delay:.8,reload:1.8,cost:null,level:1,range:35}];
 export const DIFFICULTIES={Story:{damage:.65,pace:.85,ammo:72},Normal:{damage:1,pace:1,ammo:60},Hardcore:{damage:1.45,pace:1.18,ammo:42},Nightmare:{damage:1.9,pace:1.35,ammo:30}};
 export const DEFAULT_APPEARANCE={body:'Male',skin:'Warm',hair:'Crew cut',hairColor:'Dark',beard:'Stubble',outfit:'Field jacket',pants:'Cargo',accessory:'None'};
+// Remember each body's selected hairstyle so switching models is reversible.
+export function switchSurvivorBody(save,body){
+ if(!['Male','Female'].includes(body)||save.appearance.body===body)return;
+ const old=save.appearance.body,profiles=save.bodyProfiles??={};
+ profiles[old]={hair:save.appearance.hair,beard:save.appearance.beard};
+ const preferred=profiles[body]||{hair:body==='Female'?'Long':'Crew cut',beard:body==='Female'?'None':'Stubble'};
+ Object.assign(save.appearance,preferred,{body});
+ if(body==='Female')save.appearance.beard='None';
+}
 export const defaultSave=()=>({appearance:{...DEFAULT_APPEARANCE},stars:0,missions:{},owned:['m17'],equipped:'m17',unlocked:1,settings:{difficulty:'Normal',sensitivity:1,fov:77,quality:'High',volume:.75},stats:{kills:0,completed:0}});
 export function awardStars(save,level,earned){if(!earned.includes('escape')||level<1||level>15)return 0;const old=save.missions[level]||[];const union=[...new Set([...old,...earned.filter(x=>['escape','eliminate','survive','scavenge','intel'].includes(x))])];const n=union.length-old.length;save.stars+=n;save.missions[level]=union;save.unlocked=Math.max(save.unlocked,Math.min(15,level+1));return n}
 export function buyWeapon(save,id){let w=WEAPONS.find(w=>w.id===id);if(!w||w.cost===null||save.owned.includes(id)||w.level>save.unlocked||w.cost>save.stars)return false;save.stars-=w.cost;save.owned.push(id);return true}

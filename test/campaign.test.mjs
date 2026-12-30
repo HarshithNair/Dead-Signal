@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {getMap,route,blocked} from '../public/src/map.js';
 import {createWorld,addPlayer,setInput,step,result,nearby} from '../public/src/simulation.js';
 import {defaultSave,awardStars} from '../public/src/config.js';
-import {campaignGeometryStats} from '../public/src/renderer.js';
+import {campaignGeometryStats,characterGeometryStats} from '../public/src/renderer.js';
 test('all fifteen maps are unique, reachable and produce valid geometry',()=>{
  const grids=new Set();
  for(let level=1;level<=15;level++){
@@ -80,4 +80,26 @@ test('main menu preserves all seven actions, star display and original PNG artwo
   const bytes=await readFile(new URL('../public/textures/menu/'+name,import.meta.url));
   assert.equal(bytes.toString('hex',0,8),'89504e470d0a1a0a');
  }
+});
+
+test('female survivor has distinct proportions and seven valid hair meshes at both detail levels',()=>{
+ const male=characterGeometryStats(true,false,1,'idle',{body:'Male',hair:'Bald'}),female=characterGeometryStats(true,false,1,'idle',{body:'Female',hair:'Bald'});
+ assert.ok(female.shoulderWidth<male.shoulderWidth);
+ assert.ok(female.hipWidth>male.hipWidth);
+ for(const hair of ['Crew cut','Buzz cut','Undercut','Long','Ponytail','Braids','Bald']){
+  const app={body:'Female',hair,outfit:'Field jacket'},near=characterGeometryStats(true,false,1,'idle',app),far=characterGeometryStats(false,false,1,'chase',app);
+  assert.ok(near.finite&&far.finite,hair);
+  assert.ok(near.vertices>far.vertices);
+  if(hair==='Bald')assert.equal(near.hairVertices,0);
+  else assert.ok(near.hairVertices>0);
+  if(['Long','Ponytail','Braids'].includes(hair))assert.ok(near.minHairY<1.30,hair+' should extend below the shoulders');
+ }
+ for(const outfit of ['T-shirt','Hoodie','Tactical vest','Leather jacket'])assert.ok(characterGeometryStats(true,false,1,'chase',{body:'Female',hair:'Long',outfit}).finite);
+});
+test('switching survivor bodies defaults to long female hair and remembers both selections',async()=>{
+ const {switchSurvivorBody}=await import('../public/src/config.js');
+ const save=defaultSave();save.appearance.hair='Buzz cut';save.appearance.beard='Moustache';
+ switchSurvivorBody(save,'Female');assert.equal(save.appearance.hair,'Long');assert.equal(save.appearance.beard,'None');
+ save.appearance.hair='Braids';switchSurvivorBody(save,'Male');assert.equal(save.appearance.hair,'Buzz cut');assert.equal(save.appearance.beard,'Moustache');
+ switchSurvivorBody(save,'Female');assert.equal(save.appearance.hair,'Braids');assert.equal(save.appearance.beard,'None');
 });

@@ -4,3 +4,14 @@
 #game{touch-action:none;outline:none}
 
 .infected-grid{align-items:start}.infected-preview{height:clamp(360px,65vh,680px)}.infected-card .field{margin:18px 0}.infected-card p{color:var(--muted);line-height:1.6;min-height:52px}.infected-card select{width:100%}.infected-card h2{font-size:clamp(28px,3.8vw,56px)}@media(max-height:760px){.menu-content h1{font-size:clamp(65px,9vw,112px);margin:15px 0}.menu-content .tagline{margin:12px 0 14px}.menu nav button{padding:11px 15px}.menu-content{transform:translateY(-49%)}}
+
+/* Pose and portrait review for the actual runtime survivor mesh. */
+.survivor-preview{height:clamp(420px,67vh,625px)}
+.preview-controls{position:absolute;bottom:12px;left:12px;right:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#111b17e8;border:1px solid #66786b55;padding:7px 10px}
+.preview-controls label{font-size:10px;font-weight:800;letter-spacing:2px;color:#c0ccbe}
+.preview-controls select{font-size:12px;padding:7px 9px}
+@media(max-width:750px){.survivor-preview{height:430px}}
+
+.survivor-preview{display:flex;flex-direction:column}
+.survivor-preview canvas{flex:1;min-height:0;height:0}
+.survivor-preview .preview-controls{position:static;margin:0 10px 10px;flex-shrink:0}
