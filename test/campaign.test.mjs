@@ -1,3 +1,4 @@
+import {createRenderBudget,updateRenderBudget,inView,motionOffset} from '../public/src/performance.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {getMap,route,blocked} from '../public/src/map.js';
@@ -102,4 +103,33 @@ test('switching survivor bodies defaults to long female hair and remembers both 
  switchSurvivorBody(save,'Female');assert.equal(save.appearance.hair,'Long');assert.equal(save.appearance.beard,'None');
  save.appearance.hair='Braids';switchSurvivorBody(save,'Male');assert.equal(save.appearance.hair,'Buzz cut');assert.equal(save.appearance.beard,'Moustache');
  switchSurvivorBody(save,'Female');assert.equal(save.appearance.hair,'Braids');assert.equal(save.appearance.beard,'None');
+});
+
+
+test('adaptive rendering drops cost under slow frames and recovers gradually',()=>{
+ const b=createRenderBudget('High');
+ for(let i=0;i<70;i++)updateRenderBudget(b,.05,'High');
+ assert.equal(b.tier,0);assert.ok(b.scale<.84&&b.scale>=.50);
+ const low=b.scale;
+ for(let i=0;i<30;i++)updateRenderBudget(b,1/60,'High');
+ assert.equal(b.scale,low);
+ for(let i=0;i<800;i++)updateRenderBudget(b,1/60,'High');
+ assert.ok(b.scale>low&&b.scale<=1);
+ updateRenderBudget(b,1/60,'Low');
+ assert.equal(b.tier,0);assert.ok(b.scale<=.72);
+});
+
+test('motion blur defaults to off, optional blur is capped and aiming stays clear',()=>{
+ assert.equal(defaultSave().settings.motionBlur,'Off');
+ assert.deepEqual(motionOffset(1,.5,0,0,false,false),[0,0]);
+ assert.deepEqual(motionOffset(1,.5,0,0,true,true),[0,0]);
+ assert.ok(motionOffset(2,1,0,0,true,false).every(v=>Math.abs(v)<=.0015));
+});
+
+test('conservative view culling preserves nearby and visible actors',()=>{
+ const camera=[0,1.65,0];
+ assert.ok(inView(0,5,.5,camera,0,0,77,1.8));
+ assert.equal(inView(0,-12,.5,camera,0,0,77,1.8),false);
+ assert.ok(inView(0,-.5,.5,camera,0,0,77,1.8));
+ assert.ok(inView(0,-12,.5,camera,0,1.1,77,1.8));
 });

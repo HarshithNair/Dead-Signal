@@ -19,6 +19,6 @@ export function switchSurvivorBody(save,body){
  Object.assign(save.appearance,preferred,{body});
  if(body==='Female')save.appearance.beard='None';
 }
-export const defaultSave=()=>({appearance:{...DEFAULT_APPEARANCE},stars:0,missions:{},owned:['m17'],equipped:'m17',unlocked:1,settings:{difficulty:'Normal',sensitivity:1,fov:77,quality:'High',volume:.75},stats:{kills:0,completed:0}});
+export const defaultSave=()=>({appearance:{...DEFAULT_APPEARANCE},stars:0,missions:{},owned:['m17'],equipped:'m17',unlocked:1,settings:{difficulty:'Normal',sensitivity:1,fov:77,quality:'High',motionBlur:'Off',depthFocus:'Subtle',fpsDisplay:'Off',volume:.75},stats:{kills:0,completed:0}});
 export function awardStars(save,level,earned){if(!earned.includes('escape')||level<1||level>15)return 0;const old=save.missions[level]||[];const union=[...new Set([...old,...earned.filter(x=>['escape','eliminate','survive','scavenge','intel'].includes(x))])];const n=union.length-old.length;save.stars+=n;save.missions[level]=union;save.unlocked=Math.max(save.unlocked,Math.min(15,level+1));return n}
 export function buyWeapon(save,id){let w=WEAPONS.find(w=>w.id===id);if(!w||w.cost===null||save.owned.includes(id)||w.level>save.unlocked||w.cost>save.stars)return false;save.stars-=w.cost;save.owned.push(id);return true}

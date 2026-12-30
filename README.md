@@ -1,6 +1,6 @@
 # DEAD SIGNAL — The Genesis Protocol
 
-Original browser-based survival-horror FPS. Pre-alpha v0.9, featuring all fifteen playable campaign missions.
+Original browser-based survival-horror FPS. Pre-alpha v0.10, featuring all fifteen playable campaign missions.
 
 ## Start
 
@@ -24,7 +24,11 @@ Open http://localhost:4173 in Chrome or another WebGL 2 browser.
 
 ## Current scope
 
-All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural audio, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. Depth of field, PBR and material wear remain enabled on lower graphics presets, while High enables planar wet-floor reflections. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural audio, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. PBR and material wear remain in the standard rendering path, while adaptive quality simplifies shading when necessary. Subtle depth focus is restricted to aiming and can be disabled; planar wet-floor reflections are reserved for higher rendering tiers. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+
+## Performance and clarity update 0.10
+
+Motion blur is disabled by default (an optional Low setting adds a very small turning effect, never while aiming). Depth focus is limited to aiming and can also be disabled. Settings includes an optional live FPS display. All maps use adaptive rendering budgets: the renderer lowers effect complexity and resolution during sustained slow frames, then gradually restores them. Static geometry is split into visible chunks, directional shadows are reused, and character and weapon meshes are cached rather than rebuilt every frame. Character pose geometry updates are staggered; positions and camera movement still update every rendered frame. Dense foliage and particles use lighter geometry, while higher tiers retain the detailed PBR lighting and textures. Heavy scenes may temporarily lose planar reflections, dynamic flashlight shadows, or some shading detail. Actual frame rate depends on the device, browser, map and encounter.
 
 ## Survivor customization update 0.9
 
