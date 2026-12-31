@@ -1,6 +1,6 @@
 # DEAD SIGNAL — The Genesis Protocol
 
-Original browser-based survival-horror FPS. Pre-alpha v0.10, featuring all fifteen playable campaign missions.
+Original browser-based survival-horror FPS. Pre-alpha v0.12, featuring all fifteen playable campaign missions.
 
 ## Start
 
@@ -17,6 +17,7 @@ Open http://localhost:4173 in Chrome or another WebGL 2 browser.
 - WASD: move
 - Trackpad/mouse: camera aim (pointer lock or cursor movement)
 - Left click: fire; right click: aim down sights
+- X: toggle first-person / over-the-shoulder third-person view
 - R: reload; E: interact
 - Shift: sprint; C: crouch; Space: jump
 - F: flashlight; H: heal; G: grenade; Q: weapon switch
@@ -24,7 +25,15 @@ Open http://localhost:4173 in Chrome or another WebGL 2 browser.
 
 ## Current scope
 
-All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural audio, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. PBR and material wear remain in the standard rendering path, while adaptive quality simplifies shading when necessary. Subtle depth focus is restricted to aiming and can be disabled; planar wet-floor reflections are reserved for higher rendering tiers. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+All fifteen campaign maps have their own layouts, staged primary objectives, extraction, intel, supplies, infected encounters and star-based progression. Includes character customization, procedural weapon/footstep audio and original infected vocal effects, a room-based WebSocket co-op server, and WebGL 2 material and atmospheric effects. High is the default graphics preset, with beveled prop and weapon geometry, Cook–Torrance PBR materials, procedural scratches, oxidation, roughness and normal variation, HDR environment irradiance, approximate diffuse bounce lighting, contact shadows, integrated volumetric flashlight scattering and depth-buffer-based depth of field. The weapon is rendered after the world focus pass to preserve readability. PBR and material wear remain in the standard rendering path, while adaptive quality simplifies shading when necessary. Subtle depth focus is restricted to aiming and can be disabled; planar wet-floor reflections are reserved for higher rendering tiers. Indirect illumination and skin scattering are real-time approximations, not ray-traced global illumination. Production-quality assets, unique mission scripting beyond the current objective stages, and broader multiplayer playtesting remain planned.
+
+## Infected voice update 0.12
+
+Original generated creature vocalizations are triggered by each infected's idle/search and chase state, actual attack events, and deaths. Sound direction follows the infected's position relative to the player's view; distance attenuates the sound, and map walls muffle it. Individual pitch and timing variation prevents perfectly synchronized enemies. The 8.33-second mono sprite is decoded once and shares a maximum of four simultaneous voice sources; close attack/death events take priority over ambient groans. The same local audio system works for solo and server-hosted co-op without extra network messages. Infected Volume in Settings defaults to 0.75 and works independently of the master volume. See [audio asset notes](public/audio/README.md).
+
+## Perspective update 0.11
+
+Press **X** during gameplay to toggle first-person and over-the-shoulder third-person. Right-click zooms closer in either mode. Third-person shows the customized survivor with a world-space weapon, animated movement, crouching, jumping, and aiming. The camera retracts against walls and tall props, temporarily returning to an unobstructed first-person view where the corridor leaves too little room. The projected reticle follows the same survivor-origin aim ray used by combat, and the flashlight points from the survivor rather than the camera. The view selection is client-only, so it does not change authoritative shooting, movement or campaign progression and can differ for each co-op player. First person remains the initial view on page load.
 
 ## Performance and clarity update 0.10
 

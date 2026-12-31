@@ -133,3 +133,54 @@ test('conservative view culling preserves nearby and visible actors',()=>{
  assert.ok(inView(0,-.5,.5,camera,0,0,77,1.8));
  assert.ok(inView(0,-12,.5,camera,0,1.1,77,1.8));
 });
+
+
+test('third-person rig remains clear of walls and props in all fifteen maps',async()=>{
+ const {thirdPersonCamera,cameraClear}=await import('../public/src/camera.js');
+ let visible=0;
+ for(let level=1;level<=15;level++){
+  const map=getMap(level),world=createWorld('Normal',17,level),p=addPlayer(world,'camera');
+  for(let yaw=0;yaw<Math.PI*2;yaw+=Math.PI/8)for(let pitch of [-1.1,0,1.1]){
+   const rig=thirdPersonCamera(p,map,yaw,pitch,.016);
+   assert.ok(rig.camera.every(Number.isFinite));assert.ok(Number.isFinite(rig.pitch));
+   if(rig.bodyVisible){visible++;assert.ok(cameraClear(rig.camera,map));}
+  }
+ }
+ assert.ok(visible>0);
+ const map=getMap(1),p={x:map.CELL+.3,z:map.CELL*7.5,jump:0};
+ const rig=thirdPersonCamera(p,map,Math.PI/2,0,.016);
+ assert.equal(rig.bodyVisible,false);
+ const open={...p,x:map.start.x,z:map.start.z};
+ const recovering=thirdPersonCamera(open,map,Math.PI/2,0,.016,rig.fraction);
+ assert.ok(recovering.fraction>=rig.fraction&&recovering.fraction<1);
+});
+
+test('projected third-person reticle matches the survivor-origin shot ray',async()=>{
+ const {thirdPersonCamera,aimPoint,projectReticle,lookBasis,playerEye}=await import('../public/src/camera.js');
+ const {findShotTarget}=await import('../public/src/simulation.js');
+ const map=getMap(1),world=createWorld('Normal',17),p=addPlayer(world,'aim');
+ p.yaw=Math.PI/2;p.pitch=0;world.enemies=[{...world.enemies[0],id:0,x:p.x+4,z:p.z,dead:false}];
+ const target=findShotTarget(world,p,35,map);
+ assert.equal(target.enemy.id,0);
+ const point=aimPoint(world,p,p.yaw,p.pitch,map),eye=playerEye(p);
+ assert.ok(Math.abs(point[0]-eye[0]-4)<1e-9);assert.ok(Math.abs(point[1]-eye[1])<1e-9);
+ const rig=thirdPersonCamera(p,map,p.yaw,p.pitch,.016);
+ assert.ok(rig.bodyVisible);
+ const reticle=projectReticle(point,rig,77,1.8);
+ assert.ok(reticle.every(x=>Number.isFinite(x)&&x>=4&&x<=96));
+ const basis=lookBasis(rig.yaw,rig.pitch),q=point.map((v,i)=>v-rig.camera[i]);
+ const dot=(a,b)=>a.reduce((v,x,i)=>v+x*b[i],0);
+ assert.ok(Math.abs((reticle[0]-50)/50-dot(q,basis.right)/dot(q,basis.forward)/Math.tan(77*Math.PI/360)/1.8)<1e-9);
+ const previousAmmo=p.ammo;world.started=true;setInput(world,p.id,{shoot:true,yaw:p.yaw,pitch:p.pitch});step(world,.016);
+ assert.equal(p.ammo,previousAmmo-1);assert.equal(p.hits,1);
+});
+
+test('armed third-person survivor meshes remain finite for all weapons, bodies and poses',()=>{
+ for(let body of ['Male','Female'])for(let weapon of ['m17','r92','m191','sm4','s500','xbow'])for(let detail of [false,true]){
+  const appearance={body,hair:body==='Female'?'Long':'Crew cut',outfit:'Field jacket'};
+  for(let pose of [{aim:true,pitch:.35},{crouch:true,reload:.5,pitch:-.5}]){
+   const stats=characterGeometryStats(detail,false,1,'chase',appearance,{weapon,...pose});
+   assert.ok(stats.finite&&stats.vertices>1000);
+  }
+ }
+});

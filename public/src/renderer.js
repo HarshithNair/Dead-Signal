@@ -1,6 +1,7 @@
 import {createMaterialAtlas} from './materials.js';
 import {createRenderBudget,updateRenderBudget,inView,motionOffset} from './performance.js';
 import {getMap,at,CELL,W,H,los} from './map.js';
+import {thirdPersonCamera,playerEye,lookBasis,aimPoint,projectReticle} from './camera.js';
 const PI=Math.PI;
 const C={wall:[.52,.54,.48],wood:[.38,.28,.19],metal:[.30,.33,.32],dark:[.11,.14,.13],skin:[.66,.49,.35],cloth:[.28,.34,.26],cream:[.71,.70,.60],yellow:[.72,.55,.18],rust:[.41,.25,.14]};
 const vs=`#version 300 es
@@ -686,9 +687,30 @@ function survivorHair(m,app,hy,hz,hc,detail,t,moving,female){
  }
 }
 
+// Lightweight world-space weapon; the high-poly viewmodel is only used in first person.
+function carriedWeapon(m,weapon,transform,detail){
+ const old=m.tf,oldDetail=m.detail;
+ m.tf=(v,n)=>old(transform(v,n),n);m.detail=false;
+ const steel=[.28,.32,.31],poly=[.115,.13,.12],long=['sm4','s500'].includes(weapon),bow=weapon==='xbow',length=long?.45:.25;
+ if(bow){
+  m.box(0,.015,.12,.078,.07,.42,C.wood,3);m.box(0,.065,.13,.060,.055,.43,steel,4);
+  for(let side of [-1,1]){m.tube([0,.04,.33],[side*.29,.035,.27],.022,.016,steel,4,8);m.tube([side*.29,.035,.27],[0,.035,-.035],.004,.004,C.cream,5,5)}
+  m.tube([0,.10,-.03],[0,.10,.43],.008,.008,steel,4,8);
+ }else{
+  m.box(0,.032,.075,long?.085:.065,.071,length,poly,4);
+  m.box(0,.087,.075,long?.083:.067,.067,length+.012,steel,4);
+  m.box(0,-.070,-.02,.062,.15,.075,poly,4);
+  const end=.075+length/2;
+  m.tube([0,.087,end-.025],[0,.087,end+(long?.12:.035)],.020,.019,poly,4,10);
+  m.box(0,.13,end-.025,.018,.022,.024,poly,4);m.box(0,.13,.075-length/2+.025,.059,.018,.034,poly,4);
+  if(long){m.box(0,-.015,.16,.084,.076,.18,poly,4);m.box(0,-.12,.06,.065,.19,.08,poly,4);}
+  if(detail)for(let side of [-1,1])for(let i=0;i<5;i++)m.box(side*(long?.043:.034),.09,.075-length/2+.02+i*.014,.004,.038,.005,poly,4);
+ }
+ m.tf=old;m.detail=oldDetail;
+}
 function human(m,e,t,infected=true,detail=true){if(infected){infectedHuman(m,e,t,detail);return;}let app=e.appearance||{},id=typeof e.id==='number'?e.id:4,skin=infected?[[.49,.50,.38],[.48,.43,.35],[.55,.55,.44]][id%3]:({Warm:[.65,.45,.32],Fair:[.78,.61,.47],Deep:[.40,.28,.19],Olive:[.64,.54,.35]}[app.skin]||C.skin),female=!infected&&app.body==='Female',coat=infected?[[.20,.26,.25],[.42,.41,.31],[.34,.21,.18],[.24,.29,.35]][id%4]:({'Field jacket':[.24,.34,.24],Hoodie:[.28,.31,.36],'Leather jacket':[.19,.16,.13],'Tactical vest':[.29,.29,.24],'T-shirt':[.56,.55,.48]}[app.outfit]||C.cloth),pants=infected?[.19,.23,.20]:({Cargo:[.25,.29,.23],Jeans:[.21,.27,.36],Tactical:[.18,.20,.18]}[app.pants]||C.dark);
  let yaw=e.yaw||0,co=Math.cos(yaw),si=Math.sin(yaw),fall=e.dead?Math.min(1,(t-(e.deathTime||t)+.1)*2.4):e.down?.96:0,ang=fall*PI*.48,sf=Math.sin(ang),cf=Math.cos(ang),size=e.kind==='runner'?1.025:1,fw=1,old=m.tf,oldDetail=m.detail,skinMat=infected?13:6;m.detail=detail;
- m.tf=(p,n)=>{let x=p[0]*fw,y=p[1]*size,z=p[2],yy=y*cf-z*sf,zz=y*sf+z*cf;return[x*co+zz*si+(n?0:e.x),yy+(n?0:fall*.18+(e.jump||0)),-x*si+zz*co+(n?0:e.z)]};
+ m.tf=(p,n)=>{let x=p[0]*fw,y=p[1]*size*(e.crouch?.76:1),z=p[2],yy=y*cf-z*sf,zz=y*sf+z*cf;return[x*co+zz*si+(n?0:e.x),yy+(n?0:fall*.18+(e.jump||0)),-x*si+zz*co+(n?0:e.z)]};
  let moving=e.move||infected&&['chase','wander','investigate','search'].includes(e.state),attack=e.state==='attack',phase=t*(e.kind==='runner'?10:7)+id*.7,sw=moving?(Math.sin(phase)+ (infected?Math.sin(phase*2+.7)*.16:0))*.28:0,bob=moving?Math.abs(Math.sin(phase))*.035:0,lean=infected?(attack?.18:e.kind==='runner'?.14:.10)+Math.sin(t*1.7+id)*.015:0;
  const sides=detail?16:10,limbs=detail?12:8,dy=bob;
  for(let s of [-1,1]){
@@ -725,8 +747,17 @@ function human(m,e,t,infected=true,detail=true){if(infected){infectedHuman(m,e,t
  }else{
   for(let j=0;j<3;j++){let xx=(j-1)*.063;m.ell(xx,1.18+dy+j*.07,lean+.128,.039,.051,.009,[.25,.16,.13],5,4,8);}
  }
+ // Both arms follow the same weapon grip. Keep the default relaxed pose in customization.
+ const armed=!!e.weapon&&!e.down&&!e.dead,weaponPitch=armed?Math.max(-1.0,Math.min(1.0,(e.pitch||0)-(e.reload>0?.48:e.aim?0:.14))):0;
+ const wp=[female?.115:.14,1.31+dy+(e.aim?.045:0),.36],wc=Math.cos(weaponPitch),ws=Math.sin(weaponPitch);
+ const weaponTransform=(v,n=false)=>[v[0]+(n?0:wp[0]),v[1]*wc+v[2]*ws+(n?0:wp[1]),-v[1]*ws+v[2]*wc+(n?0:wp[2])];
  for(let s of [-1,1]){
   let dz=infected?(.09+(attack?.30:0)-s*sw*.52):.07+s*sw*.44,shoulder=[s*(female?.170:.204),1.43+dy,lean+.01],elbow=[s*(female?.211:.24),1.17+dy,dz],wrist=[s*(female?.216:.219),.94+dy,dz+.12];
+  if(armed){
+   elbow=[s*(female?.159:.195),1.19+dy,.19];
+   const support=['sm4','s500','xbow'].includes(e.weapon)?.17:.065;
+   wrist=weaponTransform(s>0?[.035,-.085,-.035]:[-.065,-.035,support]);
+  }
   let shortSleeve=app.outfit==='T-shirt',sleeve=shortSleeve?skin:coat,sleeveMat=shortSleeve?skinMat:5;
   m.ell(...shoulder,female?.061:.076,female?.068:.079,female?.066:.077,coat,5,6,limbs);
   if(shortSleeve){
@@ -736,9 +767,10 @@ function human(m,e,t,infected=true,detail=true){if(infected){infectedHuman(m,e,t
   m.ell(...elbow,female?.044:.055,.060,female?.048:.057,sleeve,sleeveMat,5,limbs);
   m.limb(elbow,wrist,female?[[0,.042,.045],[.27,.046,.043],[.58,.034,.034],[1,.025,.027]]:[[0,.051,.051],[.27,.056,.050],[.58,.043,.040],[1,.030,.031]],sleeve,sleeveMat,limbs);
   if(detail&&!shortSleeve){let cuff=wrist.map((v,i)=>v+(elbow[i]-v)*.13);m.tube(cuff,wrist,female?.032:.044,female?.029:.039,mul(coat,.71),5,limbs);}
-  m.ell(wrist[0],wrist[1]-.035,wrist[2]+.018,female?.033:.040,.061,female?.023:.027,skin,skinMat,5,limbs);
-  if(detail){for(let j=0;j<4;j++){let a=wrist[0]+(j-1.5)*(female?.014:.017);m.tube([a,wrist[1]-.065,wrist[2]+.027],[a,wrist[1]-.101+(j===0||j===3?.014:0),wrist[2]+.041],.009,.006,skin,skinMat,6);}m.ell(wrist[0]-s*.031,wrist[1]-.024,wrist[2]+.035,.014,.033,.015,skin,skinMat,5,7);}
+  m.ell(wrist[0],wrist[1]-(armed?.015:.035),wrist[2]+.018,female?.033:.040,armed?.043:.061,armed?.043:(female?.023:.027),skin,skinMat,5,limbs);
+  if(detail&&!armed){for(let j=0;j<4;j++){let a=wrist[0]+(j-1.5)*(female?.014:.017);m.tube([a,wrist[1]-.065,wrist[2]+.027],[a,wrist[1]-.101+(j===0||j===3?.014:0),wrist[2]+.041],.009,.006,skin,skinMat,6);}m.ell(wrist[0]-s*.031,wrist[1]-.024,wrist[2]+.035,.014,.033,.015,skin,skinMat,5,7);}
  }
+ if(armed)carriedWeapon(m,e.weapon,weaponTransform,detail);
  // Anatomically proportioned continuous head, sculpted jaw/cheek/forehead.
  let hy=1.697+dy,hz=lean+.052;
  m.tube([0,1.48+dy,lean+.025],[0,1.60+dy,hz],female?.052:.066,female?.043:.052,skin,skinMat,limbs);
@@ -768,7 +800,7 @@ function human(m,e,t,infected=true,detail=true){if(infected){infectedHuman(m,e,t
  }
  m.tf=old;m.detail=oldDetail;
 }
-export function characterGeometryStats(detail,infected=true,variant=1,state="chase",appearance={hair:"Crew cut",beard:"None"}){let m=new Mesh();human(m,{id:variant,x:0,z:0,yaw:0,state,attack:.52,appearance,move:state==='chase'},1,infected,detail);let hairVertices=0,minHairY=Infinity,maxHairY=-Infinity,waistWidth=0,hipWidth=0,shoulderWidth=0;
+export function characterGeometryStats(detail,infected=true,variant=1,state="chase",appearance={hair:"Crew cut",beard:"None"},pose={}){let m=new Mesh();human(m,{id:variant,x:0,z:0,yaw:0,state,attack:.52,appearance,move:state==='chase',...pose},1,infected,detail);let hairVertices=0,minHairY=Infinity,maxHairY=-Infinity,waistWidth=0,hipWidth=0,shoulderWidth=0;
  for(let i=0;i<m.a.length;i+=13){let x=Math.abs(m.a[i]),y=m.a[i+1],mat=m.a[i+9];if(mat===27){hairVertices++;minHairY=Math.min(minHairY,y);maxHairY=Math.max(maxHairY,y);}if(mat===5){if(y>1.08&&y<1.14&&x<.19)waistWidth=Math.max(waistWidth,x);if(y>.83&&y<.92&&x<.215)hipWidth=Math.max(hipWidth,x);if(y>1.39&&y<1.46)shoulderWidth=Math.max(shoulderWidth,x);}}
  return {vertices:m.a.length/13,finite:m.a.every(Number.isFinite),hairVertices,minHairY:hairVertices?minHairY:null,maxHairY:hairVertices?maxHairY:null,waistWidth,hipWidth,shoulderWidth};}
 function crate(m,c){let{x,z}=c,col=c.type==='medical'?[.32,.42,.32]:c.type==='crossbow'?[.41,.34,.20]:[.43,.39,.26];m.box(x,.20,z,.75,.40,.52,col,3);for(let a of [-.27,.27])m.box(x+a,.2,z,.055,.41,.56,C.metal,4);if(c.open)m.box(x,.44,z+.38,.78,.09,.52,col,3);else{m.box(x,.435,z,.80,.095,.56,mul(col,1.18),3);m.box(x,.42,z-.29,.12,.13,.055,C.metal,4);m.box(x,.26,z-.27,.28,.1,.012,[.54,.62,.41],7);if(c.type==='medical'){m.box(x,.49,z,.27,.014,.075,C.cream,7);m.box(x,.49,z,.075,.014,.27,C.cream,7)}}}
@@ -926,13 +958,13 @@ export class Renderer{
  this.particles=this.particles.filter(p=>p.life>0);
  for(let i=0;i<(tier===2?60:tier===1?25:8);i++){let d=this.dust[i],x=camera[0]+(d.x-.5)*12+Math.sin(t*.29+d.phase)*.5,y=.2+d.y*2.65+Math.sin(t*.4+d.phase)*.12,z=camera[2]+(d.z-.5)*12+Math.cos(t*.22+d.phase)*.5,a=.13+.12*Math.sin(d.phase+t*.5);dot(x,y,z,.009,[a*.8,a,a*.76])}
  }
- shadowUniform(world,camera){let g=this.gl,arr=[...(world.enemies||[]).filter(e=>!e.dead).map(e=>({x:e.x,z:e.z,r:.44})),...(world.crates||[]).map(e=>({x:e.x,z:e.z,r:.65})),...this.map.props.map(e=>({x:e.x,z:e.z,r:Math.max(e.w,e.d)*.65}))].sort((a,b)=>Math.hypot(a.x-camera[0],a.z-camera[2])-Math.hypot(b.x-camera[0],b.z-camera[2])).slice(0,this.budget.tier===2?14:this.budget.tier===1?9:5),data=new Float32Array(72);arr.forEach((o,i)=>data.set([o.x,o.z,o.r,1],i*4));g.uniform1i(this.u.shadowCount,arr.length);g.uniform4fv(this.u['shadowBodies[0]'],data)}
+ shadowUniform(world,camera,local=null){let g=this.gl,arr=[...(local?[{x:local.x,z:local.z,r:.48}]:[]),...(world.enemies||[]).filter(e=>!e.dead).map(e=>({x:e.x,z:e.z,r:.44})),...(world.crates||[]).map(e=>({x:e.x,z:e.z,r:.65})),...this.map.props.map(e=>({x:e.x,z:e.z,r:Math.max(e.w,e.d)*.65}))].sort((a,b)=>Math.hypot(a.x-camera[0],a.z-camera[2])-Math.hypot(b.x-camera[0],b.z-camera[2])).slice(0,this.budget.tier===2?14:this.budget.tier===1?9:5),data=new Float32Array(72);arr.forEach((o,i)=>data.set([o.x,o.z,o.r,1],i*4));g.uniform1i(this.u.shadowCount,arr.length);g.uniform4fv(this.u['shadowBodies[0]'],data)}
  postprocess(cam,t){let g=this.gl,u=this.postU;g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,this.canvas.width,this.canvas.height);g.disable(g.DEPTH_TEST);g.useProgram(this.post);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.scene.texture);g.uniform1i(u.scene,0);g.activeTexture(g.TEXTURE2);g.bindTexture(g.TEXTURE_2D,this.scene.depth);g.uniform1i(u.sceneDepth,2);g.uniform1f(u.aim,cam.aim?1:0);g.uniform1f(u.skyOn,this.map.theme?.outdoor?1:0);let cy=Math.cos(cam.yaw),sy=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),f=1/Math.tan((cam.fov||77)*PI/360);g.uniform3fv(u.skyRight,[cy,0,-sy]);g.uniform3fv(u.skyUp,[-sy*sp,cp,-cy*sp]);g.uniform3fv(u.skyForward,[sy*cp,sp,cy*cp]);g.uniform2f(u.skyScale,f/(this.canvas.width/this.canvas.height),f);g.uniform3fv(u.sunDirection,SUN);let prev=this.lastCam||cam,offset=motionOffset(cam.yaw,cam.pitch,prev.yaw,prev.pitch,this.motionBlur==='Low',cam.aim);
  g.uniform2fv(u.motion,offset);g.uniform2f(u.texel,1/this.scene.w,1/this.scene.h);g.uniform1f(u.t,t);g.uniform1f(u.quality,this.budget.tier);g.uniform1f(u.focusOn,this.depthFocus==='Subtle'?1:0);g.bindVertexArray(this.postVAO);g.drawArrays(g.TRIANGLES,0,3);g.enable(g.DEPTH_TEST);this.lastCam=cam}
  model(u,basis=IDENTITY,origin=ZERO){let g=this.gl;g.uniformMatrix3fv(u.modelBasis,false,basis);g.uniform3fv(u.modelOrigin,origin)}
  deleteBuffer(buf){if(buf){this.gl.deleteBuffer(buf.b);this.gl.deleteVertexArray(buf.vao)}}
  upload(buf,m){let g=this.gl;g.bindBuffer(g.ARRAY_BUFFER,buf.b);g.bufferData(g.ARRAY_BUFFER,new Float32Array(m.a),g.DYNAMIC_DRAW);buf.count=m.a.length/13}
- resetMission(){for(let a of this.actors.values())this.deleteBuffer(a.buf);this.actors.clear();this.propsKey='';this.lastCam=null;this.torchPose=null;this.mirrorReady=false;this.particles=[];this.budget=createRenderBudget(this.quality);}
+ resetMission(){for(let a of this.actors.values())this.deleteBuffer(a.buf);this.actors.clear();this.propsKey='';this.lastCam=null;this.boomFraction=null;this.torchPose=null;this.mirrorReady=false;this.particles=[];this.budget=createRenderBudget(this.quality);}
  setMap(level){let map=getMap(level);if(map===this.map&&this.level)return;let g=this.gl;this.deleteBuffer(this.level);g.deleteTexture(this.visibility);this.map=map;this.level=this.buffer(chunkGeometry(roomMesh(map)),false);this.visibility=bakeWallVisibility(g,map);this.resetMission();this.sunReady=false;this.sunFrame=0;}
  drawStatic(cam=null){
   let g=this.gl;g.bindVertexArray(this.level.vao);
@@ -947,16 +979,17 @@ export class Renderer{
   // Three generously spaced sight lines retain silhouettes peeking around corners.
   return los(x,z,e.x,e.z,this.map)||los(x,z,e.x+rx,e.z+rz,this.map)||los(x,z,e.x-rx,e.z-rz,this.map);
  }
- actorList(world,p,cam,t){
+ actorList(world,p,cam,t,showLocal=false){
   const tier=this.budget.tier,candidates=[];
   for(let e of world.enemies||[]){let d=Math.hypot(e.x-cam.camera[0],e.z-cam.camera[2]);if(inView(e.x,e.z,e.dead?2.0:1.25,cam.camera,cam.yaw,cam.pitch,cam.fov,cam.aspect,30)&&this.actorVisible(e,cam,d))candidates.push({e,d,infected:true,key:'e'+e.id})}
   for(let e of Object.values(world.players||{}))if(e.id!==p.id&&e.connected&&inView(e.x,e.z,1.25,cam.camera,cam.yaw,cam.pitch,cam.fov,cam.aspect,35))candidates.push({e,d:Math.hypot(e.x-cam.camera[0],e.z-cam.camera[2]),infected:false,key:'p'+e.id});
-  candidates.sort((a,b)=>a.d-b.d);
+  if(showLocal)candidates.push({e:p,d:Math.hypot(p.x-cam.camera[0],p.z-cam.camera[2]),infected:false,key:'local:'+p.id,local:true});
+  candidates.sort((a,b)=>Number(!!b.local)-Number(!!a.local)||a.d-b.d);
   let refreshBudget=tier===2?3:tier===1?2:1,index=0;
   for(let a of candidates){
-   let {e,d,infected,key}=a,detail=d<(tier===2?4.5:tier===1?2.8:0)&&index++<(tier===2?2:1),cached=this.actors.get(key);
-   const signature=infected?[e.kind,e.state,e.dead].join('|'):[e.move,e.down,e.dead,JSON.stringify(e.appearance)].join('|');
-   let interval=e.dead&&t-(e.deathTime??t)>.65?Infinity:(detail?.055:d<8?.095:.20);
+   let {e,d,infected,key}=a,detail=a.local?tier===2:d<(tier===2?4.5:tier===1?2.8:0)&&index++<(tier===2?2:1),cached=this.actors.get(key);
+   const signature=infected?[e.kind,e.state,e.dead].join('|'):[e.move,e.down,e.dead,e.crouch,e.aim,e.sprint,e.weapon,!!e.reload,Math.round((e.pitch||0)*6),JSON.stringify(e.appearance)].join('|');
+   let interval=e.dead&&t-(e.deathTime??t)>.65?Infinity:(a.local?.085:detail?.055:d<8?.095:.20);
    if(tier===0)interval*=1.25;
    const changes=!cached||cached.signature!==signature||cached.detail!==detail,due=!cached||t>=cached.next;
    if(!cached||(changes||due)&&refreshBudget>0){
@@ -992,9 +1025,20 @@ export class Renderer{
  }
  draw(world,p,opts={}){
   if(!p)return;this.setMap(world.level);updateRenderBudget(this.budget,opts.frameDt||opts.dt||.016,this.quality);this.dynamicScale=this.budget.scale;this.targets();
-  let g=this.gl,t=opts.time??world.time??0,yaw=opts.yaw??p.yaw??0,pitch=opts.pitch??p.pitch??0,camera=opts.camera||[p.x,(p.crouch?1.24:1.65)+(p.jump||0)+(p.move?Math.sin(t*10)*.009:0),p.z],tier=this.budget.tier;
-  const aspect=this.canvas.width/this.canvas.height,fov=(opts.fov||77)*(p.aim?.80:1),cam={camera,yaw,pitch,fov,aspect},sel=this.map.lights.slice().sort((a,b)=>Math.hypot(a.x-camera[0],a.z-camera[2])-Math.hypot(b.x-camera[0],b.z-camera[2])).slice(0,tier===2?6:tier===1?4:3),torch=p.flash?1:0,flash=opts.fx?.flash||0;
-  const actors=this.actorList(world,p,cam,t);this.cachedProps(world);
+  let g=this.gl,t=opts.time??world.time??0,lookYaw=opts.yaw??p.yaw??0,lookPitch=opts.pitch??p.pitch??0,tier=this.budget.tier;
+  const local={...p,yaw:lookYaw,pitch:lookPitch,aim:opts.aim??p.aim};
+  let yaw=lookYaw,pitch=lookPitch,camera=opts.camera||[p.x,(p.crouch?1.24:1.65)+(p.jump||0)+(p.move?Math.sin(t*10)*.009:0),p.z],third=false;
+  if(opts.thirdPerson&&!opts.camera){
+   const rig=thirdPersonCamera(local,this.map,lookYaw,lookPitch,opts.dt||.016,this.boomFraction);
+   this.boomFraction=rig.fraction;
+   if(rig.bodyVisible){({camera,yaw,pitch}=rig);third=true;}
+  }else this.boomFraction=null;
+  const aspect=this.canvas.width/this.canvas.height,fov=(opts.fov||77)*(local.aim?.80:1),cam={camera,yaw,pitch,fov,aspect},sel=this.map.lights.slice().sort((a,b)=>Math.hypot(a.x-camera[0],a.z-camera[2])-Math.hypot(b.x-camera[0],b.z-camera[2])).slice(0,tier===2?6:tier===1?4:3),torch=p.flash?1:0,flash=opts.fx?.flash||0;
+  const actors=this.actorList(world,local,cam,t,third);this.cachedProps(world);
+  // The torch remains on the actual survivor, independent of the camera boom.
+  const torchBasis=lookBasis(lookYaw,lookPitch),eye=third?playerEye(local):camera;
+  const torchOrigin=eye.map((v,i)=>v+torchBasis.right[i]*(third?.18:.10)-torchBasis.up[i]*.13+torchBasis.forward[i]*(third?.24:0));
+  const torchCam={camera:torchOrigin,yaw:lookYaw,pitch:lookPitch,fov:94,aspect:1.1};
   let particleMesh=new Mesh();this.particleMesh(particleMesh,camera,t,opts.dt||.016);this.upload(this.dynamic,particleMesh);
   // Sun depth from static scenery does not need to be redrawn every frame.
   if(this.map.theme?.outdoor&&!this.sunReady){
@@ -1006,10 +1050,10 @@ export class Renderer{
   // contact shadows and flashlight lighting instead of an additional geometry pass.
   const torchShadow=!!torch&&tier>0;
   if(torchShadow){
-   let sh=this.torchMap,cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),right=[cy,0,-sy],up=[-sy*sp,cp,-cy*sp],forward=[sy*cp,sp,cy*cp],origin=camera.map((v,i)=>v+right[i]*.10-up[i]*.13);
+   let sh=this.torchMap,{right,up,forward}=torchBasis,origin=torchOrigin;
    g.bindFramebuffer(g.FRAMEBUFFER,sh.f);g.viewport(0,0,sh.size,sh.size);g.useProgram(sh.program);this.model(sh.u);
    g.uniform3fv(sh.u.origin,origin);g.uniform3fv(sh.u.right,right);g.uniform3fv(sh.u.up,up);g.uniform3fv(sh.u.forward,forward);
-   g.clear(g.DEPTH_BUFFER_BIT);this.drawStatic({...cam,fov:94,aspect:1.1});this.drawProps();this.drawActors(actors,sh.u);
+   g.clear(g.DEPTH_BUFFER_BIT);this.drawStatic(torchCam);this.drawProps();this.drawActors(actors.filter(a=>!a.local),sh.u);
   }
   // Planar reflections only where meaningful (wet surfaces) and with rendering headroom.
   const reflections=tier>=1&&this.map.theme?.floorMat===12;
@@ -1018,11 +1062,12 @@ export class Renderer{
    let mirrorBasis=this.begin([camera[0],-camera[1],camera[2]],yaw,-pitch,fov,t,0,0,sel);g.uniform3fv(this.u.up,mirrorBasis.up.map(x=>-x));g.uniform1f(this.u.reflectionPass,1);g.uniform1f(this.u.reflectionOn,0);g.uniform2f(this.u.resolution,this.mirror.w,this.mirror.h);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.scene.texture);g.uniform1i(this.u.mirrorTex,0);g.uniform1i(this.u.shadowCount,0);this.drawStatic(cam);this.drawProps();this.drawActors(actors,this.u);
   }
   g.bindFramebuffer(g.FRAMEBUFFER,this.scene.f);g.viewport(0,0,this.scene.w,this.scene.h);
-  let basis=this.begin(camera,yaw,pitch,fov,t,torch,flash,sel);g.uniform1f(this.u.reflectionPass,0);g.uniform1f(this.u.torchShadowOn,torchShadow?1:0);g.uniform1f(this.u.reflectionOn,reflections?1:0);g.uniform2f(this.u.resolution,this.scene.w,this.scene.h);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);g.uniform1i(this.u.mirrorTex,0);this.shadowUniform(world,camera);
+  let basis=this.begin(camera,yaw,pitch,fov,t,torch,flash,sel);g.uniform1f(this.u.reflectionPass,0);g.uniform1f(this.u.torchShadowOn,torchShadow?1:0);g.uniform1f(this.u.reflectionOn,reflections?1:0);g.uniform2f(this.u.resolution,this.scene.w,this.scene.h);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);g.uniform1i(this.u.mirrorTex,0);this.shadowUniform(world,camera,third?local:null);
+  g.uniform3fv(this.u.torchOrigin,torchOrigin);g.uniform3fv(this.u.torchRight,torchBasis.right);g.uniform3fv(this.u.torchUp,torchBasis.up);g.uniform3fv(this.u.torchForward,torchBasis.forward);
   this.drawStatic(cam);this.drawProps();this.drawActors(actors,this.u);g.bindVertexArray(this.dynamic.vao);g.drawArrays(g.TRIANGLES,0,this.dynamic.count);
-  this.postprocess({yaw,pitch,fov,aim:p.aim},t);
-  if(!opts.noGun&&!p.down&&!p.dead){g.useProgram(this.program);g.clear(g.DEPTH_BUFFER_BIT);g.uniform1f(this.u.weapon,1);g.uniform1f(this.u.reflectionOn,0);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);this.drawGun(p,basis,t,opts.fx||{})}
-  this.lastStats={scale:this.budget.scale,tier,actors:actors.length,vertices:this.level.chunks.filter(b=>inView(b.x,b.z,b.r,camera,yaw,pitch,fov,aspect)).reduce((n,b)=>n+b.count,0)};
+  this.postprocess({yaw,pitch,fov,aim:local.aim&&!third},t);
+  if(!third&&!opts.noGun&&!p.down&&!p.dead){g.useProgram(this.program);g.clear(g.DEPTH_BUFFER_BIT);g.uniform1f(this.u.weapon,1);g.uniform1f(this.u.reflectionOn,0);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.mirror.texture);this.drawGun(local,basis,t,opts.fx||{})}
+  this.lastStats={perspective:third?'third':'first',reticle:third?projectReticle(aimPoint(world,local,lookYaw,lookPitch,this.map),cam,fov,aspect):[50,50],scale:this.budget.scale,tier,actors:actors.length,vertices:this.level.chunks.filter(b=>inView(b.x,b.z,b.r,camera,yaw,pitch,fov,aspect)).reduce((n,b)=>n+b.count,0)};
  }
  // Previews are also throttled when the pose is unchanged, without sacrificing resolution.
  dispose(){const g=this.gl;g.getExtension('WEBGL_lose_context')?.loseContext()}

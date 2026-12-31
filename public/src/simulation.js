@@ -9,8 +9,13 @@ export function setInput(w,id,input){let p=w.players[id];if(!p||!input||typeof i
 function move(o,dx,dz,r,map){if(!blocked(o.x+dx,o.z,r,map))o.x+=dx;if(!blocked(o.x,o.z+dz,r,map))o.z+=dz}
 function hurt(w,p,d){if(p.down||p.dead)return;p.health=Math.max(0,p.health-d);p.infection=Math.min(100,p.infection+d*.12);p.damage+=d;event(w,'hurt',{player:p.id,x:p.x,z:p.z});if(p.health<=0){p.down=true;p.downTime=25;event(w,'down',{player:p.id})}}
 function hitEnemy(w,p,e,damage){if(e.dead)return;e.hp=Math.max(0,e.hp-damage);e.hit=.18;e.state='chase';event(w,'impact',{x:e.x,z:e.z,enemy:e.id});if(e.hp<=0){e.dead=true;e.deathTime=w.time;e.state='dead';w.kills++;p.kills++;event(w,'kill',{x:e.x,z:e.z,enemy:e.id,player:p.id})}}
-function shoot(w,p){const map=getMap(w.level);let we=WEAPONS.find(x=>x.id===p.weapon)||WEAPONS[0];if(p.cool>0||p.reload>0)return;if(p.ammo<=0){p.cool=.4;event(w,'empty',{player:p.id});return}p.ammo--;p.cool=we.delay;p.shots++;w.shots++;w.noise={x:p.x,z:p.z,time:w.time};event(w,'shoot',{player:p.id,x:p.x,z:p.z,yaw:p.yaw,weapon:p.weapon});let dx=Math.sin(p.yaw),dz=Math.cos(p.yaw),best=null,nearest=we.range,head=false;
- for(let e of w.enemies){if(e.dead)continue;let x=e.x-p.x,z=e.z-p.z,t=x*dx+z*dz;if(t<.2||t>nearest||!los(p.x,p.z,e.x,e.z,map))continue;let side=Math.abs(x*dz-z*dx),height=(p.crouch?1.25:1.65)+p.jump+Math.tan(p.pitch)*t;if(side<.45&&height>.35&&height<2.0){best=e;nearest=t;head=height>1.55&&side<.26}}
+// Shared hit selection keeps the third-person reticle consistent with combat.
+export function findShotTarget(w,p,range,map=getMap(w.level)){
+ let dx=Math.sin(p.yaw),dz=Math.cos(p.yaw),best=null,nearest=range,head=false;
+ for(let e of w.enemies){if(e.dead)continue;let x=e.x-p.x,z=e.z-p.z,t=x*dx+z*dz;if(t<.2||t>nearest||!los(p.x,p.z,e.x,e.z,map))continue;let side=Math.abs(x*dz-z*dx),height=(p.crouch?1.25:1.65)+(p.jump||0)+Math.tan(p.pitch)*t;if(side<.45&&height>.35&&height<2.0){best=e;nearest=t;head=height>1.55&&side<.26}}
+ return {enemy:best,distance:nearest,head};
+}
+function shoot(w,p){const map=getMap(w.level);let we=WEAPONS.find(x=>x.id===p.weapon)||WEAPONS[0];if(p.cool>0||p.reload>0)return;if(p.ammo<=0){p.cool=.4;event(w,'empty',{player:p.id});return}p.ammo--;p.cool=we.delay;p.shots++;w.shots++;w.noise={x:p.x,z:p.z,time:w.time};event(w,'shoot',{player:p.id,x:p.x,z:p.z,yaw:p.yaw,weapon:p.weapon});const {enemy:best,head}=findShotTarget(w,p,we.range,map);
  if(best){p.hits++;w.hits++;hitEnemy(w,p,best,we.damage*(head?1.75:1));event(w,'hitmark',{player:p.id,head})}}
 export function nearby(w,p){if(!p)return null;const map=getMap(w.level),{exit,intel}=map,objective=objectiveFor(w);
  for(let mate of Object.values(w.players))if(mate!==p&&mate.down&&!mate.dead&&mate.connected&&dist(p,mate)<2.25)return {type:'revive',target:mate,label:'REVIVE SURVIVOR'};
